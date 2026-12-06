@@ -9,19 +9,24 @@ const town=require('./game/town.js');
 const residents=town.create().people;
 let chatting=false,lastChat=-Infinity;
 const port=Number(process.env.PORT||4317);
+const preview=process.env.HTTP_PREVIEW==='1';
 const configuredOrigin=process.env.PUBLIC_ORIGIN;
 const publicOrigin=configuredOrigin?new URL(configuredOrigin):null;
-if(publicOrigin&&(publicOrigin.protocol!=='https:'||publicOrigin.origin!==configuredOrigin)){
-  throw new Error('PUBLIC_ORIGIN must be an HTTPS origin without a trailing slash or path.');
+const protocol=preview?'http:':'https:';
+if((preview&&!publicOrigin)||(publicOrigin&&(publicOrigin.protocol!==protocol||publicOrigin.origin!==configuredOrigin))){
+  throw new Error('PUBLIC_ORIGIN must be an exact '+protocol+' origin without a trailing slash or path.');
+}
+if(preview&&key&&process.env.HTTP_PREVIEW_ALLOW_AI!=='1'){
+  throw new Error('Remove OPENROUTER_API_KEY or set HTTP_PREVIEW_ALLOW_AI=1 behind a restricted proxy.');
 }
 const bindHost=process.env.HOST||'127.0.0.1';
 if(bindHost!=='127.0.0.1'&&!publicOrigin)throw new Error('Set PUBLIC_ORIGIN before listening outside loopback.');
 const playtestPassword=process.env.PLAYTEST_PASSWORD;
-if(publicOrigin&&(!playtestPassword||playtestPassword.length<16)){
+if(publicOrigin&&!preview&&(!playtestPassword||playtestPassword.length<16)){
   throw new Error('Hosted playtests require a PLAYTEST_PASSWORD of at least 16 characters.');
 }
 function digest(value){return createHash('sha256').update(value).digest();}
-const expectedAuth=publicOrigin?digest('player:'+playtestPassword):null;
+const expectedAuth=publicOrigin&&!preview?digest('player:'+playtestPassword):null;
 function authenticated(header){
   if(!header?.startsWith('Basic '))return false;
   const credentials=Buffer.from(header.slice(6),'base64');
@@ -36,7 +41,7 @@ const server=http.createServer(async(req,res)=>{
     const host=req.headers.host;
     const local=host==='127.0.0.1:'+port||host==='localhost:'+port;
     if(publicOrigin?host!==publicOrigin.host:!local)return json(res,403,{});
-    if(publicOrigin&&!authenticated(req.headers.authorization)){
+    if(expectedAuth&&!authenticated(req.headers.authorization)){
       res.writeHead(401,{'WWW-Authenticate':'Basic realm="Networth Network Playtest"','Cache-Control':'no-store'});
       return res.end('Sign in to play Networth Network.');
     }

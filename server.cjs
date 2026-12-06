@@ -14,6 +14,8 @@ const publicOrigin=configuredOrigin?new URL(configuredOrigin):null;
 if(publicOrigin&&(publicOrigin.protocol!=='https:'||publicOrigin.origin!==configuredOrigin)){
   throw new Error('PUBLIC_ORIGIN must be an HTTPS origin without a trailing slash or path.');
 }
+const bindHost=process.env.HOST||'127.0.0.1';
+if(bindHost!=='127.0.0.1'&&!publicOrigin)throw new Error('Set PUBLIC_ORIGIN before listening outside loopback.');
 const playtestPassword=process.env.PLAYTEST_PASSWORD;
 if(publicOrigin&&(!playtestPassword||playtestPassword.length<16)){
   throw new Error('Hosted playtests require a PLAYTEST_PASSWORD of at least 16 characters.');
@@ -30,6 +32,7 @@ files.set('/game/fonts/figtree-latin-wght-normal.woff2','game/fonts/figtree-lati
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 const server=http.createServer(async(req,res)=>{
   try{
+    if(req.method==='GET'&&req.url==='/healthz')return json(res,200,{ok:true});
     const host=req.headers.host;
     const local=host==='127.0.0.1:'+port||host==='localhost:'+port;
     if(publicOrigin?host!==publicOrigin.host:!local)return json(res,403,{});
@@ -60,7 +63,7 @@ const server=http.createServer(async(req,res)=>{
     await chat(res,input);
   }catch(error){json(res,error instanceof SyntaxError?400:502,{});}
 });
-server.listen(port,'127.0.0.1',()=>console.log('Networth Network at http://127.0.0.1:'+port));
+server.listen(port,bindHost,()=>console.log('Networth Network listening on '+bindHost+':'+port));
 
 async function chat(res,input){
   const interview=input?.interview===true;

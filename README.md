@@ -68,3 +68,9 @@ play.example.com {
 ```
 
 Run `node server.cjs` from the project root under your VPS process manager with those environment variables. Keep the app port on loopback and serve the game through the HTTPS hostname. Verify that the page asks for the playtest password and that an authenticated player can open Rosa’s interview and receive a reply. The prototype shares one active dialogue request across players, so use this build with a small invited group. Rosa’s answer choices keep the career playable if dialogue is unavailable.
+
+### Coolify
+
+Create a Git-based application for the `main` branch. Choose **Railpack**, **Dynamic / Web application**, base directory `/`, and exposed internal port `4317`. Set the start command to `node server.cjs`. The game serves its files directly and has no frontend build step.
+
+Set `HOST=0.0.0.0` and `PORT=4317` alongside the hosted playtest variables above. Use the same HTTPS URL for the Coolify domain and `PUBLIC_ORIGIN`. Add secrets as runtime variables only. Set the HTTP health check path to `/healthz`, which returns a simple status without asking for the playtest password. Let Coolify’s proxy route to the internal port.

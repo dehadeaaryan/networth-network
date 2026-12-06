@@ -1,9 +1,72 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Networth Network</title><link rel="stylesheet" href="game/style.css">
-<main><header><div><small>THE BOROUGH SIMULATOR</small><h1>Networth Network<span>.</span></h1></div><div class="wallet"><small>NET WORTH</small><strong id="cash">$12</strong></div></header>
-<section class="district"><div class="bar"><b>Juniper Ward</b><span id="clock"></span><button id="pause">Pause</button></div>
-<canvas width="760" height="400" tabindex="0" aria-label="Juniper Ward map. Use arrow keys or tap the street to walk. Press E to interact."></canvas>
-<div class="controls"><span>Arrow keys or tap to walk</span><button id="act">Interact <kbd>E</kbd></button></div></section>
-<div class="columns"><section><small>OPPORTUNITY</small><h2 id="shift"></h2><p id="hint"></p><small>WORD ON THE STREET</small><ul id="feed"></ul></section><section><small>AROUND THE BLOCK</small><div id="people"></div><p id="mode">Local decision-making</p></section></div></main>
-<script src="game/town.js"></script><script src="game/draw.js"></script><script src="game/play.js"></script></html>
+<section id="landing" aria-labelledby="landing-title">
+  <canvas id="landing-street" width="760" height="400" aria-hidden="true"></canvas>
+  <div class="landing-content">
+    <h1 id="landing-title">Networth Network<span>.</span></h1>
+    <button id="play">Play</button>
+  </div>
+</section>
+<main hidden><header><div><h1>Networth Network<span>.</span></h1></div><div class="wallet"><strong id="cash">$12 cash</strong><span id="net-worth"></span></div></header>
+<section class="district"><div class="bar"><span id="clock"></span><button id="debug-open" hidden>Debug</button><button id="backpack">Backpack</button><button id="street-sleep">Sleep outside</button><button id="theme" class="icon-button" aria-pressed="true" aria-label="Dark mode"></button><button id="fullscreen" class="icon-button" aria-label="Enter fullscreen"></button><button id="pause" class="icon-button" aria-label="Pause"></button></div>
+<div class="stage"><canvas id="street" width="760" height="400" tabindex="0" aria-label="Juniper Ward map. Use arrow keys or tap the street to walk. Approach residents and doors to interact."></canvas><canvas id="minimap" width="192" height="127" aria-label="Minimap showing the whole neighborhood, your position and the camera viewport"></canvas><div id="callout" hidden><span id="callout-text" role="status"></span> <button id="talk" hidden>Talk</button> <button id="beg" hidden>Ask for spare change</button> <button id="befriend" hidden>Get to know them</button><div id="friendship" hidden>Friendliness <meter id="friendship-meter" min="0" max="3" value="0"></meter> <span id="friendship-value"></span></div></div><dialog id="chat" aria-labelledby="chat-name"><h2 id="chat-name"></h2><div id="chat-log" role="log"></div><form id="chat-form"><input id="chat-input" aria-label="Message" maxlength="500" required placeholder="Say something…"><button id="chat-send">Send</button></form><p id="chat-status" role="status"></p><button id="chat-fallback" hidden>Use answer choices</button><button id="chat-close">Done</button></dialog><section id="interior" hidden aria-labelledby="room-title"><canvas id="room-art" width="480" height="250" aria-hidden="true"></canvas><div class="room-card"><h2 id="room-title"></h2><div class="room-dialogue"><strong id="room-speaker"></strong><p id="room-description" aria-live="polite"></p></div><p id="bank-statement" hidden></p><p id="lease-statement" hidden></p><div id="room-actions"></div><button id="leave">Back to street <kbd>Esc</kbd></button></div></section></div>
+<div class="controls">
+  <div id="stats" aria-label="Player stats"></div>
+  <p id="activity" role="status"></p>
+</div></section>
+<div class="columns"><section><h2 id="shift"></h2><div class="objective"><p id="hint"></p><button id="objective-route" hidden>Walk there</button></div><p id="story-beat" role="status"></p></section><details><summary>Town activity</summary><ul id="feed"></ul></details></div></main>
+<dialog id="local-interview" aria-labelledby="interview-title">
+  <h2 id="interview-title">Interview with Rosa</h2>
+  <p id="interview-question"></p>
+  <div id="interview-answers"></div>
+  <button id="interview-close">Back</button>
+</dialog>
+<dialog id="ending" aria-labelledby="ending-title">
+  <h2 id="ending-title"></h2>
+  <p id="ending-copy"></p>
+  <button id="play-again">Play again</button>
+</dialog>
+<dialog id="closed-door" aria-labelledby="closed-door-title">
+  <h2 id="closed-door-title"></h2>
+  <p id="closed-door-hours"></p>
+  <div class="debug-actions">
+    <button id="leave-closed-door">Okay</button>
+  </div>
+</dialog>
+<dialog id="cutscene" aria-labelledby="cutscene-title">
+  <h2 id="cutscene-title"></h2>
+  <canvas id="cutscene-art" width="240" height="96" aria-hidden="true"></canvas>
+</dialog>
+<dialog id="debug" aria-labelledby="debug-title">
+  <h2 id="debug-title">Debug controls</h2>
+  <form id="debug-form">
+    <div id="debug-fields"></div>
+    <div class="debug-actions">
+      <button type="submit">Apply changes</button>
+      <button type="button" id="debug-hire">Skip interview</button>
+      <button type="button" id="debug-close">Done</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="inventory" aria-labelledby="inventory-title">
+  <h2 id="inventory-title">Backpack</h2>
+  <ul id="inventory-items"></ul>
+  <button id="backpack-alarm">Set alarm</button>
+  <button id="eat">Eat snack</button>
+  <button id="close-backpack">Done</button>
+</dialog>
+<dialog id="alarm" aria-labelledby="alarm-title">
+  <h2 id="alarm-title">Alarm clock</h2>
+  <p>Wake early during your next sleep. Less sleep means less energy recovered.</p>
+  <form id="alarm-form">
+    <label for="alarm-time">Wake-up time</label>
+    <input id="alarm-time" type="time" required>
+    <div class="debug-actions">
+      <button type="submit">Set alarm</button>
+      <button type="button" id="alarm-off">Turn off</button>
+      <button type="button" id="alarm-close">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="arrival" aria-labelledby="arrival-title"><h2 id="arrival-title">Welcome to Networth Ave</h2><p>You spent all your money on AI credits building a little game. Nobody played it. Your parents kicked you out, so you took the bus from your hometown with $12 to your name.</p><p>Someone is shouting outside Crown Diner.</p><button id="arrive">Step off the bus</button></dialog><script src="game/town.js"></script><script src="game/draw.js"></script><script src="game/play.js"></script></html>

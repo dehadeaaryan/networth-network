@@ -1,28 +1,70 @@
 # Networth Network
 
-A single-block browser sandbox about money and who hears things first. Open **index.html** directly in a browser to play. No installation or build step is needed.
+A browser sandbox about money and who hears things first. Open **index.html** directly in a browser to play. No installation or build step is needed.
 
-You start at the bus stop with $12. Press E or Interact to read the opening, then walk to Crown Diner and interact to earn $24. Use arrow keys or tap the street. Six residents can learn the same lead and take the shift first. Interacting beside a resident trades information. Another opening appears every 15 seconds of active play. Reloading starts a new town.
+You start at the bus stop with $12. Use WASD, arrow keys, or tap to move. The camera follows you around Networth Ave and the surrounding streets. Walk up to an orange doorstep to enter automatically. Press Escape or Back to street to leave. The Fullscreen button expands the game to fill the display when supported.
+
+Follow the argument to Crown Diner and talk to Rosa, the owner, for an interview. Rosa can reply through OpenRouter, or you can use answer choices if chat is unavailable. If she turns you down, wait two periods and ask residents for spare change in the meantime. Buy baggy pants from the Market or earn a friend's reference to make a better first impression. Get to know residents over multiple periods to unlock gossip. Work two diner shifts and interview at The Corp. From there, earn promotions, bring evidence and a trusted witness to the Town Hall, and change how the town does business. Reloading starts a new story while keeping each resident’s conversation history in this browser.
+
+## Work hours and pay
+
+Crown Diner pays California’s 2026 statewide minimum of $16.90 per hour, or $67.60 per four-hour shift. The clock advances five in-game minutes per real minute during ordinary play. Diner shifts must fit between 8 AM and 11 PM. The Corp and the Market run shifts between 8 AM and 5 PM.
+
+Open a free checking account at the Bank before working a diner shift. The Bank is east of the main block, past the Doctor, on the north side of the road. Diner pay goes straight into checking. The wallet holds $150 and the bank can hold the rest. Businesses close at their local hours, and a closed doorway shows the next opening time. Town Hall has public records to study and hosts the vote on The Corp’s contracts.
+
+## Energy, health, and skills
+
+You start with 50% energy, 80% health, and 20 points each in charisma, intelligence, strength, and fitness, which have no maximum. Movement and activities use energy. Sleep outside for free to recover to 50%, or rent one of six 30-day leases at the Apartments, from a $995 shared room (70% recovery) to a $6,500 penthouse (100% recovery). Rent is prepaid, and you can cancel for a prorated refund minus the room’s cancellation fee. Buy snacks at the Market and eat them from the backpack.
+
+Get a $12 checkup at the Doctor every 30 in-game days to maintain health. Study at the Town Hall to reach 30 intelligence for The Corp. Train at the gym to reach 40 strength for deliveries. Fitness helps with walking, charisma gives residents more patience, and a bar scuffle can lower health and strength.
 
 ## Structure
 
 - **game/town.js** owns residents, savings goals, knowledge, movement and job claims. Each fixed tick advances 50 ms of game time. Simulation state has no browser or network dependency.
 - **game/draw.js** caches the static pixel-art block once and interpolates positions between simulation ticks for display.
-- **game/play.js** handles input, the frame clock, HUD and optional planner replies. The town continues making local decisions while waiting.
-- **server.cjs** optionally serves the game and brokers OpenRouter requests. The key stays on the server. The server accepts one planning request at a time and at most one start per ten seconds across all tabs. Slow requests time out after four seconds. The client checks that a reply still fits the resident's plan and current shift before applying it.
+- **game/play.js** handles input, the frame clock, HUD and resident conversations. Residents make gameplay decisions locally. Chat uses OpenRouter when you send a message.
+- **server.cjs** optionally serves the game and brokers OpenRouter chat requests. The key stays on the server.
 
-## Optional model decisions
+## Resident conversations
 
-With Node.js 20 or newer, set OPENROUTER_API_KEY and OPENROUTER_MODEL in your local environment, then run:
+Approaching a resident shows an immediate callout. Click **Talk** and type a message to start a conversation. Each resident has a distinct voice and keeps its last twelve exchanges in this browser, including across reloads. Chat requires the local server and an OpenRouter key. Callouts work offline.
+
+In macOS Terminal with zsh, run the following from the project directory. Paste your OpenRouter key at the hidden prompt.
 
 ```sh
-node server.cjs
+read -rs 'OPENROUTER_API_KEY?OpenRouter API key: '
+export OPENROUTER_API_KEY
+bun server.cjs
 ```
 
-Open http://127.0.0.1:4317. Set the model variable to a chat model ID available to your OpenRouter account. Model requests use your OpenRouter credits. The planner rotates among residents while the game runs. Each request contains one fictional resident’s goal, finances, current destination, lead status and available actions. Local rules cover decisions between requests and during outages. The HUD reports planner availability.
+Open http://127.0.0.1:4317. If you use Node.js 20 or newer, you can also run `node server.cjs`. Chat defaults to `google/gemini-3.1-flash-lite`. Set `OPENROUTER_CHAT_MODEL` to use a different OpenRouter chat model. Messages and conversation history are sent to OpenRouter when you submit a message. At the first diner shift and the ledger discovery, the narrator separately sends the milestone and a few numeric player stats to choose a playable event. If that request fails or you are offline, the game selects an event locally.
+
+## Debug controls
+
+Add `?debug=1` to the game URL or press F2 after the opening scene to show **Debug**. Use **Skip interview** for the diner job, or edit cash, energy, health, skills, career rank, shift count, and time. Changes apply to the current run.
 
 ## Checks
 
 ```sh
 node --test
 ```
+
+## First VPS playtest
+
+The server listens on `127.0.0.1:4317`. Put it behind an HTTPS reverse proxy on the VPS. This setup assumes a dedicated game hostname, a Node runtime, and Caddy. A different reverse proxy works if it forwards the public Host header and preserves the browser Origin header.
+
+Set these environment variables for the game process:
+
+- `PUBLIC_ORIGIN` is the exact HTTPS origin, for example `https://play.example.com`, without a trailing slash.
+- `PLAYTEST_PASSWORD` is a private password of at least 16 characters. The browser login username is `player`.
+- `OPENROUTER_API_KEY` is a server-side key for dialogue and narrator calls. Use a separate project key with a credit limit for playtests.
+
+Point the hostname at the VPS and add a site block to its Caddy configuration:
+
+```caddyfile
+play.example.com {
+    reverse_proxy 127.0.0.1:4317
+}
+```
+
+Run `node server.cjs` from the project root under your VPS process manager with those environment variables. Keep the app port on loopback and serve the game through the HTTPS hostname. Verify that the page asks for the playtest password and that an authenticated player can open Rosa’s interview and receive a reply. The prototype shares one active dialogue request across players, so use this build with a small invited group. Rosa’s answer choices keep the career playable if dialogue is unavailable.

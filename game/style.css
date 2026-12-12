@@ -469,3 +469,7 @@ body:has(#landing:not([hidden])) { overflow: hidden; }
 #interview-answers { display: grid; gap: 6px; margin-bottom: 10px; }
 #interview-answers button { text-align: left; }
 #play-again { background: var(--accent); color: #171715; }
+
+#schedule-hours { padding-left: 1.2rem; }
+#schedule-hours li { margin: 5px 0; }
+#schedule-promise { margin-top: 6px; }

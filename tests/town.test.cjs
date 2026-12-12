@@ -208,8 +208,8 @@ test('bank transactions preserve net worth and holdings change value by day',()=
 
 test('doors close on schedule and the streets have fewer residents at night',()=>{
   const s=T.create();
-  assert.equal(T.isOpen(s,9),false);
-  while(!T.isOpen(s,9))T.step(s);
+  assert.equal(T.isOpen(s,9),true);
+  while(T.clock(s).hour<9)T.step(s);
   assert.equal(T.clock(s).hour,9);
   assert.equal(T.isOpen(s,9),true);
   assert.equal(T.streetResidents(s).length,6);
@@ -288,4 +288,29 @@ test('going public is an alternate ending after a successful council vote',()=>{
   T.useRoom(s,6,2);
   assert.equal(s.player.ending,'whistleblower');
   assert.equal(T.objective(s).room,null);
+});
+
+test('Rosa records a kept promise or sends Kit when the player misses it',()=>{
+  const s=T.create();T.finishDinerInterview(s,true);T.useRoom(s,9,4);
+  assert.equal(T.reserveOpening(s),true);
+  assert.equal(T.reserveOpening(s),false);
+  s.time=s.player.shiftPromise.start;
+  T.useRoom(s,0,3);
+  assert.equal(s.player.shiftPromise.status,'kept');
+  assert.equal(T.reserveOpening(s),true);
+  s.time=s.player.shiftPromise.start+T.ticksPerDay/48;
+  const kit=s.people.find(person=>person.name==='Kit');
+  const shifts=kit.shifts;
+  T.step(s);
+  assert.equal(s.player.shiftPromise.status,'missed');
+  assert.equal(kit.shifts,shifts+1);
+  assert.match(T.useRoom(s,0,3),/Kit is covering/);
+});
+test('a friend’s reference replaces one required diner shift at The Corp',()=>{
+  const s=T.create();T.step(s);
+  Object.assign(s.player,{rank:1,shifts:1,intelligence:30,baggy:true});
+  T.useRoom(s,1,2);assert.equal(s.player.rank,1);
+  const resident=s.people[0];
+  T.befriend(s,resident);waitPeriod(s);T.befriend(s,resident);
+  T.useRoom(s,1,2);assert.equal(s.player.rank,2);
 });

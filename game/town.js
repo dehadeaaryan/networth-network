@@ -13,7 +13,7 @@ const Town = (() => {
     {name:'Doctor', x:700, y:165, door:{x:723,y:155}},
     {name:'Bank', x:945, y:178, door:{x:945,y:178}}
   ];
-  const hours=[[8,23],[8,17],[6,22],[8,17],null,null,[9,17],[16,2],[9,17],[9,17]];
+  const hours=[[8,23],[8,17],[6,22],[8,17],null,null,[9,17],[16,2],[9,17],[8,17]];
   const cashLimit=150;
   function isOpen(s,room){
     const schedule=hours[room];
@@ -178,6 +178,13 @@ const Town = (() => {
     const previous=s.time;
     const previousDay=clock(s).day;
     s.time+=ticks;
+    const promise=p.shiftPromise;
+    if(promise?.status==='pending'&&s.time>promise.start+30*ticksPerMinute){
+      promise.status='missed';
+      const kit=s.people.find(person=>person.name==='Kit');
+      if(kit){kit.shifts++;kit.cash=roundMoney(kit.cash+balance.shifts[1].pay);}
+      note(s,'Kit covered the opening shift after you missed your promise to Rosa.');
+    }
     const days=clock(s).day-previousDay;
     if(p.lease&&s.time>=p.lease.until){p.lease=null;note(s,'Your Apartments lease expired.');}
     if(days>0&&p.savings>0)p.savings=roundMoney(p.savings*1.001**days);
@@ -288,11 +295,24 @@ const Town = (() => {
     p.energy=Math.min(100,p.energy+balance.snack.gain);
     return true;
   }
+  function hasReference(s){
+    return s.people.some(person=>friendship(s,person)>=2);
+  }
+  function dinerExperience(s){
+    return s.player.shifts>=2||(s.player.shifts>=1&&hasReference(s));
+  }
+  function reserveOpening(s){
+    const p=s.player;
+    if(p.rank!==1||p.shiftPromise?.status==='pending')return false;
+    p.shiftPromise={start:clock(s).day*ticksPerDay,status:'pending'};
+    note(s,'You promised Rosa you’d work tomorrow at 8 AM.');
+    return true;
+  }
   function corporateInterview(s,answer){
     const p=s.player;
       if(p.rank>=2)return 'You already work at The Corp.';
       if(p.intelligence<30)return 'Recruiter: Reach 30 intelligence at the Town Hall first.';
-      if(p.shifts<2||!p.baggy)return 'Recruiter: Bring two diner shifts of experience and dress for work.';
+      if(!dinerExperience(s)||!p.baggy)return 'Recruiter: Dress for work and bring two diner shifts of experience, or one shift and a trusted resident’s reference.';
       if(answer!==1)return 'Recruiter: We need someone who checks the records carefully. You can try again.';
       p.rank=2;p.shifts=0;
       return 'Hired as a clerk. Each office shift pays $'+balance.shifts[2].pay+'.';
@@ -327,9 +347,10 @@ const Town = (() => {
     }
     if(p.rank===1){
       if(!p.accountOpen)return {text:'Open a free checking account at the Bank, east of the Doctor.',room:9};
-      if(p.shifts<2)return p.energy<balance.shifts[1].energy?
+      if(p.shiftPromise?.status==='pending'&&s.time>=p.shiftPromise.start)return {text:'Start your promised shift at Crown Diner by 8:30 AM.',room:0};
+      if(!dinerExperience(s))return p.energy<balance.shifts[1].energy?
         {text:'Rest before your next diner shift. Sleep outside or use your rented room.',room:p.lease?5:null}:
-        {text:'Complete two diner shifts ('+p.shifts+'/2).',room:0};
+        {text:'Work two diner shifts ('+p.shifts+'/2), or work one and earn a resident’s reference at 2/3 friendliness.',room:0};
       if(p.intelligence<30)return {text:'Study at Town Hall until you reach 30 intelligence ('+p.intelligence+'/30).',room:6};
       if(!p.baggy)return {text:'Buy baggy pants at the Market before interviewing at The Corp.',room:3};
       return {text:'Interview for a clerk position at The Corp.',room:1};
@@ -389,17 +410,25 @@ const Town = (() => {
     if(corporate?p.rank<2:p.rank!==1)return 'Get hired for this job first.';
     const {pay,energy,hours}=balance.shifts[p.rank];
     const room=corporate?1:0;
+    const promise=p.shiftPromise;
+    if(!corporate&&promise?.status==='missed'&&s.time<promise.start+240*ticksPerMinute){
+      return 'Kit is covering the opening shift. Come back at noon.';
+    }
     const conflict=shiftConflict(s,room,hours*60);
     if(conflict)return conflict;
     const payment=payoutIssue(p,pay,!corporate);
     if(payment)return payment;
     if(!exert(p,energy))return tired;
+    if(!corporate&&promise?.status==='pending'&&s.time>=promise.start){
+      promise.status='kept';
+      note(s,'Rosa remembers that you kept your word and showed up for the opening shift.');
+    }
     recordShift(s,room,hours*60);
     payWages(p,pay,!corporate);p.shifts++;
     advancePeriod(s);
     advanceClock(s,ticksPerMinute*60*hours);
     note(s,'You finished a shift. +$'+money(pay));
-    return 'Shift complete. +$'+money(pay)+(corporate?'.':' deposited to checking.')+' Shifts at this rank: '+p.shifts+'.';
+    return (promise?.status==='kept'&&!corporate?'Rosa: Thanks for keeping your word. ':'')+'Shift complete. +$'+money(pay)+(corporate?'.':' deposited to checking.')+' Shifts at this rank: '+p.shifts+'.';
   }
   function train(s,stat,activity,label){
     const p=s.player;
@@ -600,6 +629,6 @@ const Town = (() => {
     note(s,'You earned $'+pay+' at '+places[room].name+'.');
     return 'Work complete. +$'+money(pay);
   }
-  return {create,places,hours,cashLimit,isOpen,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,sleep,eat,step,choices,decide,note,useRoom,friendship,befriend,gossip,finishDinerInterview,interviewQuestions,localInterview,objective,beg,conversationPatience,leaveConversation};
+  return {create,places,hours,cashLimit,isOpen,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,sleep,eat,step,choices,decide,note,useRoom,friendship,befriend,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,objective,beg,conversationPatience,leaveConversation};
 })();
 if(typeof module!=='undefined')module.exports=Town;

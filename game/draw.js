@@ -127,6 +127,11 @@ function renderer(canvas,minimap){
         const viewBottom=Math.min(minimap.height-.5,mapY+viewHeight);
         miniContext.strokeStyle='#fff4e6';
         miniContext.strokeRect(viewLeft,viewTop,viewRight-viewLeft,viewBottom-viewTop);
+        if(s.trackedRoom!=null){
+          const door=Town.places[s.trackedRoom].door;
+          miniContext.fillStyle='#ffcd8a';
+          miniContext.fillRect((door.x-Town.bounds.left)*scaleX-2,(door.y-Town.bounds.top)*scaleY-2,4,4);
+        }
         miniContext.fillStyle='#ff7a30';
         miniContext.beginPath();
         miniContext.arc(

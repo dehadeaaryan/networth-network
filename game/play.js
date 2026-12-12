@@ -46,7 +46,7 @@ const jobLabel=(name,{pay,energy,minutes,hours})=>name+' · $'+Town.money(pay)+'
 const trainingLabel=(name,stat,{gain,energy,price,minutes})=>name+' · +'+gain+' '+stat+' / '+energy+' energy / '+minutes+' min'+(price?' / $'+price:'');
 const rooms = {
   0: ['A cook quit after a fight outside. Shifts run from 8 AM to 11 PM. Pay goes straight to your checking account.',
-    ['Talk to the owner', '', '', jobLabel('Work shift',shifts[1])]],
+    ['Talk to the owner', '', '', jobLabel('Work shift',shifts[1]), 'Talk about tomorrow’s opening shift']],
   1: ['Welcome to The Corp. We interview for clerk positions here, and office shifts run from 8 AM to 5 PM.',
     ['Start interview', 'Sign off and move on', 'Check the records', 'Work office shift',
       'Apply for manager', 'Inspect expense ledger', 'Apply for CEO', 'End the ghost contracts']],
@@ -66,9 +66,10 @@ const rooms = {
       'Open a free account', 'Deposit all wallet cash', 'Withdraw up to $25']]
 };
 let interviewing=false, dinerInterview=false, interviewHistory=[];
+let shiftOffer=false;
 let streetReplies=0, conversationEnded=false;
 function availableActions(){
-  if(room===0)return p.rank===0?[0]:p.rank===1?[3]:[];
+  if(room===0)return p.rank===0?[0]:p.rank===1?(p.shiftPromise?.status==='pending'?[3]:[3,4]):[];
   if(room===5)return p.lease?[Town.leaseActions.sleep,Town.leaseActions.cancel,Town.leaseActions.alarm]:Town.roomsForRent.map((_,index)=>index);
   if(room===6)return p.evidence&&p.ordinance?[0,1,2]:[0,1];
   if(room===9)return p.accountOpen?[6,5,0,1,2,3]:[4];
@@ -140,6 +141,7 @@ const chat=el('chat');
 function showChat(){
   if(!nearbyResident||room!==null)return;
   dinerInterview=false;
+  shiftOffer=false;
   conversationEnded=false;
   streetReplies=0;
   chattingWith=nearbyResident;
@@ -163,7 +165,9 @@ function renderChat(){
   el('chat-log').scrollTop=el('chat-log').scrollHeight;
   el('chat-send').disabled=!chatEnabled||chatPending||el('chat-input').disabled;
   el('chat-close').disabled=chatPending;
-  el('chat-fallback').hidden=!dinerInterview||p.rank!==0||s.issue<(p.retryAt||0);
+  el('promise-accept').hidden=!shiftOffer||Boolean(p.shiftPromise?.status==='pending');
+  el('promise-accept').disabled=chatPending;
+  el('chat-fallback').hidden=shiftOffer||!dinerInterview||p.rank!==0||s.issue<(p.retryAt||0);
   el('chat-fallback').disabled=chatPending;
 }
 el('talk').onclick=showChat;
@@ -183,18 +187,21 @@ el('chat-form').onsubmit=async event=>{
   el('chat-status').textContent=resident.name+' is replying…';
   try{
     const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({resident:resident.id,interview:isInterview,reference:s.people.some(a=>Town.friendship(s,a)>=2),friendship:Town.friendship(s,resident),baggy:p.baggy,history})});
+      body:JSON.stringify({resident:resident.id,interview:isInterview,shiftOffer,reference:s.people.some(a=>Town.friendship(s,a)>=2),friendship:Town.friendship(s,resident),baggy:p.baggy,history})});
     if(!response.ok)throw new Error('Chat unavailable');
     const {reply,verdict}=await response.json();
     if(isInterview)showRoomSpeech(reply);
     const turns=[...history,{role:'assistant',content:reply}];
     if(isInterview){
       interviewHistory=turns;
-      if(verdict==='hire'||verdict==='reject'){
+      if(shiftOffer){
+        if(verdict==='hire')acceptOpening();
+        if(verdict==='reject')el('chat-input').disabled=true;
+      }else if(verdict==='hire'||verdict==='reject'){
         Town.finishDinerInterview(s,verdict==='hire');
         el('chat-input').disabled=true;
         renderActions();
-        el('room-description').textContent=verdict==='hire'?'You got the job. Your first shift pays $'+Town.money(shifts[1].pay)+'.':'The owner said no. Ask for spare change outside and come back in two periods.';
+        el('room-description').textContent=verdict==='hire'?'You got the job. Open a free checking account at the Bank before your first shift.':'The owner said no. Ask for spare change outside and come back in two periods.';
         refresh();
       }
     }else{
@@ -275,7 +282,35 @@ function renderInterviewQuestion(){
 }
 el('chat-fallback').onclick=openLocalInterview;
 el('interview-close').onclick=()=>localInterviewDialog.close();
+function acceptOpening(){
+  if(!Town.reserveOpening(s))return;
+  el('chat-input').disabled=true;
+  showRoomSpeech('Rosa: See you at 8 tomorrow morning. Remember to set your alarm.');
+  renderActions();
+  renderChat();
+  refresh();
+}
+function openShiftOffer(){
+  shiftOffer=true;
+  dinerInterview=true;
+  conversationEnded=false;
+  chattingWith={id:-1,name:'Rosa, diner owner'};
+  const last=p.shiftPromise?.status;
+  const reminder=last==='kept'?'You showed up last time. ':last==='missed'?'Kit had to cover for you last time. ':'';
+  interviewHistory=[{role:'assistant',content:reminder+'Can you cover tomorrow’s opening shift at 8 AM? I’ll give it to Kit if you’re more than 30 minutes late.'}];
+  el('chat-name').textContent=chattingWith.name;
+  el('chat-input').value='';
+  el('chat-input').disabled=!chatEnabled;
+  el('chat-status').textContent='';
+  renderChat();
+  chat.showModal();
+}
+el('promise-accept').onclick=()=>{
+  acceptOpening();
+  chat.close();
+};
 function openInterview(){
+  shiftOffer=false;
   if(s.issue<(p.retryAt||0)){
     el('room-description').textContent='The owner needs more time. Try again in '+(p.retryAt-s.issue)+' period(s).';
     return;
@@ -354,6 +389,7 @@ function roomAction(index){
   if(!Town.isOpen(s,room)){showRoomSpeech('It’s closing time. Head back to the street.');return;}
   if(room===5&&index===Town.leaseActions.alarm){openAlarm();return;}
   if(room===0&&index===0){openInterview();return;}
+  if(room===0&&index===4){openShiftOffer();return;}
   if(room===1&&index===0)interviewing=true;
   const kind=activityKind(room,index,s.storyEvent);
   const previousTime=s.time;
@@ -372,6 +408,7 @@ function roomAction(index){
 }
 function enter(id){
   room=Number(id);
+  if(s.trackedRoom===room)s.trackedRoom=null;
   interviewing=false;
   keys.clear();
   p.target=null;
@@ -421,7 +458,7 @@ document.addEventListener('fullscreenchange',updateFullscreenIcon);
 updateFullscreenIcon();
 const directions={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]};
 window.addEventListener('keydown',e=>{
-  if(!started||ending.open||localInterviewDialog.open||cutscene.open||closedDoor.open||chat.open||el('arrival').open||el('inventory').open||alarm.open||debugDialog.open)return;
+  if(!started||ending.open||localInterviewDialog.open||cutscene.open||closedDoor.open||chat.open||el('arrival').open||el('inventory').open||alarm.open||debugDialog.open||el('schedule').open)return;
   if(e.key==='F2'){e.preventDefault();el('debug-open').hidden=false;openDebug();return;}
   if(e.key==='Escape'&&room!==null){leave();return;}
   if(room===null&&Object.hasOwn(directions,e.key)){e.preventDefault();keys.add(e.key);}
@@ -628,6 +665,7 @@ el('play-again').onclick=()=>location.reload();
 el('objective-route').onclick=()=>{
   const objective=Town.objective(s);
   if(objective.room===null||paused)return;
+  s.trackedRoom=objective.room;
   if(room!==null)leave();
   const [target,...route]=Town.destination(p,Town.places[objective.room].door);
   p.target=target;
@@ -635,6 +673,25 @@ el('objective-route').onclick=()=>{
   if(lastDoor===String(objective.room))lastDoor=null;
   canvas.focus();
 };
+el('schedule-open').onclick=()=>{
+  keys.clear();
+  p.target=null;
+  const rows=Town.places.map((place,id)=>{
+    const row=document.createElement('li');
+    const hours=Town.hours[id];
+    const shift=id===0?shifts[1]:id===1?shifts[Math.max(2,p.rank)]:null;
+    row.textContent=place.name+' · '+(hours?hours.map(hour=>showAlarmTime(hour*60)).join('–'):'Always open')+
+      (shift?' · '+shift.hours+' hr shift, latest start '+showAlarmTime((hours[1]-shift.hours)*60):'');
+    return row;
+  });
+  el('schedule-hours').replaceChildren(...rows);
+  const promise=p.shiftPromise;
+  el('schedule-promise').textContent=promise?
+    'Rosa’s opening shift · Day '+Town.clock({time:promise.start}).day+' at 8 AM · '+promise.status:
+    'No shift promises yet.';
+  el('schedule').showModal();
+};
+el('schedule-close').onclick=()=>el('schedule').close();
 function refresh(){
   if(s.storyEvent&&((Town.storyEvents[s.storyEvent].stage==='first_job'&&p.rank>1)||p.ordinance))s.storyEvent=null;
   const stage=Town.storyStage(s);
@@ -666,6 +723,7 @@ function refresh(){
   el('shift').textContent=p.victory?'Networth Ave answers to you':['New in town','Diner cook','Corp clerk','Corp manager','Corp CEO'][p.rank];
   const objective=Town.objective(s);
   s.objectiveRoom=objective.room;
+  if(s.trackedRoom!==objective.room)s.trackedRoom=null;
   if(el('hint').textContent!==objective.text)el('hint').textContent=objective.text;
   el('objective-route').hidden=objective.room===null;
   showEnding();
@@ -751,7 +809,7 @@ function frame(now){
       requestAnimationFrame(frame);
       return;
     }
-    if(!paused&&!el('arrival').open&&!el('inventory').open&&!alarm.open&&!debugDialog.open&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){
+    if(!paused&&!el('arrival').open&&!el('inventory').open&&!alarm.open&&!debugDialog.open&&!el('schedule').open&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){
       paintTime+=dt;
       acc+=dt;
       while(acc>=50&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){update();acc-=50;}

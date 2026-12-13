@@ -1,22 +1,26 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Networth Network</title><link rel="stylesheet" href="game/style.css">
-<section id="landing" aria-labelledby="landing-title">
-  <canvas id="landing-street" width="760" height="400" aria-hidden="true"></canvas>
-  <div class="landing-content">
+<main aria-label="Networth Network" class="arriving">
+<div class="stage"><canvas id="street" width="760" height="400" tabindex="-1" aria-label="Town map. Use arrow keys or tap the street to walk. Approach residents and doors to interact."></canvas><canvas id="minimap" width="192" height="127" aria-label="Minimap showing the whole neighborhood, your position and the camera viewport"></canvas>
+  <div id="death-message" role="status" hidden><strong>You died from exhaustion.</strong> Starting a new life…</div>
+<section id="landing" class="opening" aria-labelledby="landing-title">
+  <div class="opening-copy">
+    <div class="route-sign">Route 63 &nbsp;·&nbsp; Downtown</div>
     <h1 id="landing-title">Networth Network<span>.</span></h1>
-    <button id="play">Play</button>
   </div>
+  <button id="play">Play</button>
 </section>
-<main aria-label="Networth Network" hidden>
-<div class="stage"><canvas id="street" width="760" height="400" tabindex="0" aria-label="Juniper Ward map. Use arrow keys or tap the street to walk. Approach residents and doors to interact."></canvas><canvas id="minimap" width="192" height="127" aria-label="Minimap showing the whole neighborhood, your position and the camera viewport"></canvas><section id="arrival" aria-labelledby="arrival-title" hidden>
-  <div class="arrival-copy">
-    <h2 id="arrival-title" tabindex="-1">Welcome to <span>Networth Ave</span></h2>
-    <p>You spent all your money on AI credits building a little game. Nobody played it. Your parents kicked you out, so you took the bus from your hometown with $69 to your name.</p>
-    <p class="arrival-cue">Someone is shouting outside the Diner.</p>
-    <button id="arrive">Step off the bus</button>
+<button hidden id="skip-fight">Skip scene</button>
+<section id="arrival" class="opening" aria-labelledby="arrival-title" hidden>
+  <div class="opening-copy">
+    <div class="route-sign">Route 63 &nbsp;·&nbsp; Last stop</div>
+    <h2 id="arrival-title" tabindex="-1">Main Street<span>.</span></h2>
+    <p>You spent your savings on AI credits making a game nobody played. Your parents kicked you out. You’ve got $69 and a bus ticket into town.</p>
+    <p class="arrival-cue">Outside the Diner, a company rep waves a delivery slip in the cook’s face. “Just sign it.”</p>
   </div>
-</section><div id="callout" hidden>
+  <button id="arrive">Step off the bus</button>
+</section><button id="street-action" hidden></button><div id="callout" hidden>
   <div class="callout-header">
     <strong id="callout-name"></strong>
     <div id="friendship" hidden>
@@ -27,10 +31,10 @@
   <p id="callout-text" role="status"></p>
   <div class="callout-actions">
     <button id="talk" hidden>Talk</button>
+    <button id="punch" hidden>Punch · 4 energy</button>
     <button id="beg" aria-label="Ask for spare change" hidden>Spare change</button>
-    <button id="befriend" aria-label="Get to know them" hidden>Get to know</button>
   </div>
-</div><dialog id="chat" aria-labelledby="chat-name"><header class="chat-header"><h2 id="chat-name"></h2><button id="chat-close">Done</button></header><div id="chat-friendship" hidden>Friendliness <meter id="chat-friendship-meter" min="0" max="3" value="0"></meter> <span id="chat-friendship-value"></span></div><div id="chat-log" role="log"></div><div id="chat-topics" aria-label="Conversation topics"></div><form id="chat-form"><input id="chat-input" aria-label="Message" maxlength="500" required placeholder="Say something…"><button id="chat-send">Send</button></form><p id="chat-status" role="status"></p><button id="chat-fallback" hidden>Use answer choices</button><button id="promise-accept" hidden>Promise to work at 8 AM</button></dialog><section id="interior" hidden aria-labelledby="room-title"><canvas id="room-art" width="480" height="250" aria-hidden="true"></canvas><div class="room-card"><h2 id="room-title"></h2><div class="room-dialogue"><strong id="room-speaker"></strong><p id="room-description" aria-live="polite"></p></div><p id="bank-statement" hidden></p><p id="lease-statement" hidden></p><div id="room-actions"></div><button id="leave">Back to street <kbd>Esc</kbd></button></div></section>
+</div><dialog id="chat" aria-labelledby="chat-name"><header class="chat-header"><h2 id="chat-name"></h2><button id="chat-close">Done</button></header><div id="chat-friendship" hidden><span id="relationship"></span> <meter id="chat-friendship-meter" min="0" max="3" value="0"></meter> <span id="chat-friendship-value"></span></div><p id="resident-opener" hidden></p><div id="chat-log" role="log"></div><div id="chat-topics" aria-label="Conversation topics"></div><form id="chat-form"><input id="chat-input" aria-label="Message" maxlength="500" required placeholder="Say something…"><button id="chat-send">Send</button></form><p id="chat-status" role="status"></p><button id="chat-fallback" hidden>Use answer choices</button><button id="promise-accept" hidden>Promise to work at 8 AM</button></dialog><section id="interior" hidden aria-labelledby="room-title"><canvas id="room-art" width="480" height="250" aria-hidden="true"></canvas><div class="room-card"><h2 id="room-title"></h2><div class="room-dialogue"><strong id="room-speaker"></strong><p id="room-description" aria-live="polite"></p></div><button id="market-jump" aria-controls="exchange" hidden>Stock market ↓</button><p id="bank-statement" hidden></p><p id="lease-statement" hidden></p><div id="room-actions"></div><section id="exchange" tabindex="-1" hidden aria-label="Stock market"></section><button id="leave">Back to street <kbd>Esc</kbd></button></div></section>
 <div class="hud hud-top">
   <div class="hud-panel hud-status"><strong id="clock"></strong><strong id="cash">$69</strong><span id="net-worth"></span></div>
   <nav class="hud-tools" aria-label="Game controls">
@@ -54,7 +58,7 @@
   <div class="hud-vitals">
     <p id="activity" class="hud-panel" role="status"></p>
     <div id="stats" aria-label="Player stats">
-      <div id="vitals" class="hud-panel" aria-label="Energy and health"></div>
+      <div id="vitals" class="hud-panel" aria-label="Energy, food and health"></div>
       <div id="skills" class="hud-panel" aria-label="Skills"></div>
     </div>
   </div>
@@ -65,6 +69,19 @@
   <h2 id="town-activity-title">Town activity</h2>
   <ul id="feed"></ul>
   <form method="dialog"><button>Done</button></form>
+</dialog>
+<dialog id="jail" aria-labelledby="jail-title">
+  <h2 id="jail-title">Police Station · Jail</h2>
+  <div class="jail-bars" aria-hidden="true"></div>
+  <p id="sentence"></p>
+  <p>Time in jail counts as time awake. Hunger and deadlines still apply.</p>
+  <button id="serve">Serve 6 hours</button>
+</dialog>
+<dialog id="bus" aria-labelledby="bus-title">
+  <header><h2 id="bus-title">Route 63</h2><button id="bus-close">Cancel</button></header>
+  <p id="bus-origin"></p>
+  <p>Choose a destination to pay the fare and arrive outside immediately.</p>
+  <div id="bus-routes"></div>
 </dialog>
 <dialog id="schedule" aria-labelledby="schedule-title">
   <h2 id="schedule-title">Town schedule</h2>
@@ -87,7 +104,7 @@
   <h2 id="closed-door-title"></h2>
   <p id="closed-door-hours"></p>
   <div class="debug-actions">
-    <button id="leave-closed-door">Okay</button>
+    <button hidden id="confirm-opening">Yes, skip ahead</button><button id="leave-closed-door">Back to street</button><button id="wait-opening">Wait until opening</button>
   </div>
 </dialog>
 <dialog id="cutscene" aria-labelledby="cutscene-title">
@@ -129,5 +146,10 @@
     </div>
   </form>
 </dialog>
-<dialog id="rumor-book" aria-labelledby="rumor-title"><h2 id="rumor-title">Rumor notebook</h2><p id="rumor-empty">Ask residents about the fight at the Diner. Their accounts will appear here.</p><ol id="rumor-entries"></ol><form method="dialog"><button>Done</button></form></dialog>
-<script src="game/town.js"></script><script src="game/draw.js"></script><script src="game/play.js"></script></html>
+<dialog id="rumor-book" aria-labelledby="rumor-title"><h2 id="rumor-title">Rumor notebook</h2><section class="case-file">
+  <h3>Route 63 · The missing lunches</h3>
+  <ul id="case-notes"></ul>
+  <p id="case-next"></p>
+  <button id="track-case"></button>
+</section><p id="rumor-empty">Ask residents about the fight at the Diner. Their accounts will appear here.</p><ol id="rumor-entries"></ol><form method="dialog"><button>Done</button></form></dialog>
+<script src="game/town.js"></script><script src="game/draw.js"></script><script src="game/social.js"></script><script src="game/play.js"></script></html>

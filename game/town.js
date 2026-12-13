@@ -9,14 +9,18 @@ const Town = (() => {
     {name:'Bus stop', x:380, y:250},
     {name:'Apartments', x:625, y:250, door:{x:625,y:263}},
     {name:'Town Hall', x:485, y:250, door:{x:485,y:268}},
-    {name:'Corner Bar', x:270, y:250, door:{x:270,y:265}},
+    {name:'Bar', x:270, y:250, door:{x:270,y:265}},
     {name:'Doctor', x:700, y:165, door:{x:723,y:155}},
     {name:'Bank', x:945, y:178, door:{x:945,y:178}},
-    {name:'Local Newspaper', x:473, y:-62, door:{x:473,y:-62}},
+    {name:'Newspaper', x:473, y:-62, door:{x:473,y:-62}},
     {name:'Laundromat', x:-163, y:259, door:{x:-163,y:259}},
-    {name:'Temp Agency', x:965, y:259, door:{x:965,y:259}}
+    {name:'Temp Agency', x:965, y:259, door:{x:965,y:259}},
+    {name:'Clothes Shop',x:279,y:-82,door:{x:279,y:-82}},
+    {name:'Library',x:99,y:-100,door:{x:99,y:-100}},
+    {name:'School',x:661,y:-133,door:{x:661,y:-133}},
+    {name:'Police Station',x:948,y:-101,door:{x:948,y:-101}}
   ];
-  const hours=[[8,23],[8,17],[6,22],[8,17],null,null,[9,17],[16,2],[9,17],[8,17],[9,18],[8,21],[8,17]];
+  const hours=[[8,23],[8,17],[6,22],[8,22],null,null,[9,17],[16,2],[9,17],[8,17],[9,18],[8,21],[8,17],[8,22],[8,23],[8,18],null];
   const cashLimit=150;
   function isOpen(s,room){
     const schedule=hours[room];
@@ -24,6 +28,20 @@ const Town = (() => {
     const {hour}=clock(s);
     const [opens,closes]=schedule;
     return opens<closes?hour>=opens&&hour<closes:hour>=opens||hour<closes;
+  }
+  function openingWait(s,room){
+    if(isOpen(s,room))return null;
+    const start=hours[room][0]*60*ticksPerMinute;
+    const now=(s.time+ticksPerDay/3)%ticksPerDay;
+    return {ticks:(start-now+ticksPerDay)%ticksPerDay,tomorrow:now>start};
+  }
+  function waitForOpening(s,room){
+    const wait=openingWait(s,room);
+    if(!wait||s.player.ending)return false;
+    s.player.target=null;
+    advanceClock(s,wait.ticks);
+    if(!s.player.ending)advancePeriod(s);
+    return true;
   }
   function streetResidents(s){
     const {hour}=clock(s);
@@ -35,13 +53,12 @@ const Town = (() => {
   const storefronts=[
     [0,[35,43,233,148]],[1,[275,35,482,147]],[2,[540,42,646,147]],[8,[657,42,749,147]],
     [3,[38,272,232,369]],[7,[238,272,308,360]],[6,[445,275,523,360]],[5,[532,270,715,374]],
-    [9,[850,66,970,171]],[10,[390,-167,510,-68]],[11,[-255,274,-130,373]],[12,[885,274,1005,373]]
+    [9,[850,66,970,171]],[10,[390,-167,510,-68]],[11,[-255,274,-130,373]],[12,[885,274,1005,373]],[13,[205,-186,352,-89]],[14,[29,-207,168,-107]],[15,[600,-220,722,-140]],[16,[881,-204,1018,-108]]
   ];
   const extraBuildings=[
     [[-527,-235,-410,-144],0], [[-520,4,-404,104],1], [[-513,293,-403,386],2],
     [[-290,-230,-155,-153],1], [[-291,-22,-162,69],2],
-    [[29,-207,168,-107],2], [[205,-186,352,-89],0], [[600,-220,722,-140],1],
-    [[881,-204,1018,-108],0], [[1031,-187,1098,-102],2],
+    [[1031,-187,1098,-102],2],
     [[1187,32,1293,140],1], [[1188,281,1300,380],0],
     [[-236,570,-111,660],0], [[41,562,183,655],2], [[316,578,446,671],1],
     [[579,561,724,660],0], [[935,569,1071,660],2]
@@ -65,6 +82,7 @@ const Town = (() => {
   const money=value=>Number.isInteger(value)?String(value):value.toFixed(2);
   const minimumPay=minutes=>roundMoney(minimumHourly*minutes/60);
   const balance={
+    shower:{minutes:15,price:3},
     laundry:{minutes:40,price:4},
     temp:{minutes:120,energy:14,pay:minimumPay(120),window:90},
     study:{minutes:60,gain:4,energy:6},
@@ -75,7 +93,8 @@ const Town = (() => {
     scuffle:{minutes:15},
     snack:{gain:12,price:4},
     technique:{minutes:45,gain:3,energy:4},
-    workshop:{minutes:60,gain:2,energy:6},
+    workshop:{minutes:60,gain:4,intelligence:5,energy:6,price:10},
+    tuition:{minutes:60,gain:6,intelligence:9,energy:6,price:25},
     stock:{minutes:60,pay:minimumPay(60),energy:9},
     delivery:{minutes:90,pay:minimumPay(90),energy:15},
     shifts:[
@@ -91,7 +110,7 @@ const Town = (() => {
     {name:'Luxury apartment',price:4000,cancelFee:400,recovery:96},
     {name:'Penthouse',price:6500,cancelFee:650,recovery:100}
   ];
-  const leaseActions={sleep:roomsForRent.length,cancel:roomsForRent.length+1,alarm:roomsForRent.length+2};
+  const leaseActions={sleep:roomsForRent.length,cancel:roomsForRent.length+1,alarm:roomsForRent.length+2,shower:roomsForRent.length+3};
   function clock(s){
     const minutes=8*60+Math.floor(s.time/ticksPerMinute);
     return {day:Math.floor(minutes/1440)+1,hour:Math.floor(minutes/60)%24,minute:minutes%60};
@@ -105,13 +124,13 @@ const Town = (() => {
     ['Otis','#d6a254',5,3], ['Sol','#719bb9',2,4], ['Nell','#d786a0',0,5]
   ];
   const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
-  function create(){
+  function create(marketSeed=Math.floor(Math.random()*4294967296)){
     const goals = ['a market stall', 'a security deposit', 'a printing press', 'a workbench', 'tuition', 'a food cart'];
     const people = cast.map(([name,color,home,id]) => ({
       name,color,home,id,x:places[home].x+id*2,y:places[home].y,target:home,
       goal:goals[id], savingsTarget:48+id*12, cash:6+id*4, knows:-1, rest:12+id*8, version:0, shifts:0, plan:'visiting'
     }));
-    return {tick:0,time:0,people,player:{x:377,y:245,target:null,speedMultiplier:1,cash:69,checking:0,accountOpen:false,savings:0,fundShares:0,energy:50,health:80,strength:20,intelligence:20,charisma:20,fitness:20,checkupAt:0,steps:0,bag:{snacks:0},knows:-1,rank:0,shifts:0,baggy:false,evidence:false,ordinance:false,victory:false},issue:0,
+    return {marketSeed,tick:0,time:0,people,player:{x:377,y:245,target:null,speedMultiplier:1,cash:69,checking:0,accountOpen:false,savings:0,fundShares:0,energy:50,foodEnergy:0,lastMeal:0,foodReserve:ticksPerDay*65/100,awakeTicks:0,showeredAt:0,washedAt:0,health:80,strength:20,intelligence:20,charisma:20,fitness:20,checkupAt:0,steps:0,bag:{snacks:0},knows:-1,rank:0,shifts:0,baggy:false,evidence:false,ordinance:false,victory:false},issue:0,
       claimed:null,log:[],rumors:{reports:[],passedBy:null,deliveryTick:null,heardByKit:false,confidence:false}};
   }
   function note(s,msg){s.log.unshift(msg);s.log.length=Math.min(5,s.log.length);}
@@ -122,14 +141,14 @@ const Town = (() => {
   }
   function learn(s,a){a.knows=s.issue; a.version=(a.version||0)+1;}
   function claim(s,a){
-    if(s.claimed || a.knows!==s.issue || distance(a,places[0])>26)return false;
+    if(!isOpen(s,0)||s.claimed || a.knows!==s.issue || distance(a,places[0])>26)return false;
     s.claimed=a.name;a.cash+=balance.shifts[1].pay;
     a.shifts++;
     note(s,a.name+' covered a diner shift.');
     return true;
   }
   function choices(s,a){
-    return a.knows===s.issue&&!s.claimed ? ['work','visit','seek'] : ['visit','seek'];
+    return isOpen(s,0)&&a.knows===s.issue&&!s.claimed ? ['work','visit','seek'] : ['visit','seek'];
   }
   function decide(s,a,action){
     if(!choices(s,a).includes(action))return false;
@@ -137,10 +156,20 @@ const Town = (() => {
     a.target=action==='work'?0:action==='seek'?4:(a.target+1+a.id%3)%places.length;
     return true;
   }
+  function energyDepleted(p){
+    if(p.energy>0||p.ending)return p.ending==='energy';
+    p.energy=0;
+    p.health=0;
+    p.ending='energy';
+    p.walking=false;
+    p.target=null;
+    p.route=[];
+    return true;
+  }
   function exert(p,amount){
     if(p.energy<amount)return false;
     p.energy-=amount;
-    return true;
+    return !energyDepleted(p);
   }
   const tired='Too tired for this. Sleep outside or rent a room at the Apartments.';
   function insideBuilding(x,y,[left,top,right,bottom]){
@@ -156,7 +185,14 @@ const Town = (() => {
       return Math.max(0,Math.min(...x),Math.min(...y))<=Math.min(1,Math.max(...x),Math.max(...y));
     });
   }
+  // The position is at the feet. Leave room for the walk cycle and YOU label.
+  function walkPoint(point){
+    const x=Math.max(bounds.left+16,Math.min(bounds.right-16,point.x));
+    const y=Math.max(bounds.top+44,Math.min(bounds.bottom-9,point.y));
+    return x===point.x&&y===point.y?point:{x,y};
+  }
   function destination(player,point){
+    point=walkPoint(point);
     const building=buildings.findIndex(bounds=>insideBuilding(point.x,point.y,bounds));
     const room=building<0?doorAt(point):storefronts[building]?.[0];
     const target=places[room]?.door||(building>=storefronts.length?decorativeDoor(buildings[building]):point);
@@ -189,24 +225,83 @@ const Town = (() => {
     }
     return [target];
   }
+  function energyLevel(energy){
+    return energy<10?'exhausted':energy<30?'tired':energy<=60?'steady':'fresh';
+  }
+  function walkingFactor(s){
+    if(s.player.speedMultiplier>1)return 1;
+    if(s.player.energy<10)return .25;
+    // Ease down from normal speed at 30% food to 60% speed when empty.
+    return .6+.4*Math.min(1,foodPercent(s)/30);
+  }
   function walk(s,point,speed){
     const p=s.player;
+    if(p.jailed||p.ending||energyDepleted(p))return false;
     const x=p.x,y=p.y;
-    const arrived=advance(p,point,p.energy===0?speed*.65:speed);
+    p.seated=false;
+    const arrived=advance(p,walkPoint(point),speed*walkingFactor(s));
     if(buildings.some(bounds=>insideBuilding(p.x,p.y,bounds))||
       (p.speedMultiplier>1&&!clearPath({x,y},p))){
       p.x=x;p.y=y;
       return true;
     }
     p.steps+=Math.hypot(p.x-x,p.y-y);
-    if(p.steps>=160+p.fitness){p.steps-=160+p.fitness;p.energy=Math.max(0,p.energy-1);}
+    // At starting fitness, 15 seconds of uninterrupted walking costs one point.
+    const distancePerEnergy=5*(160+skill(p,'fitness'));
+    // Fractional auto-walk steps can land just below an exact threshold.
+    if(p.steps+1e-8>=distancePerEnergy){
+      p.steps=Math.max(0,p.steps-distancePerEnergy);
+      if(!exert(p,1))return false;
+    }
     return arrived;
   }
-  function advanceClock(s,ticks){
+  function awakeHours(s){
+    return Math.floor(s.player.awakeTicks/(60*ticksPerMinute));
+  }
+  function hoursSinceFood(s,time=s.time){
+    return Math.max(0,(time-s.player.lastMeal)*24/ticksPerDay);
+  }
+  function foodTicks(s,time=s.time){
+    return s.player.foodReserve-Math.max(0,time-s.player.lastMeal);
+  }
+  function foodMinutes(s){
+    return Math.max(0,Math.ceil(foodTicks(s)/ticksPerMinute));
+  }
+  function foodPercent(s){
+    return Math.max(0,foodTicks(s))*100/ticksPerDay;
+  }
+  function survival(s){
+    const p=s.player;
+    if(p.ending)return;
+    if(hoursSinceFood(s)>=72)p.ending='starvation';
+    else if(awakeHours(s)>=96)p.ending='exhaustion';
+    else if(p.health<=0)p.ending='health';
+    if(p.ending)p.health=0;
+  }
+  function advanceClock(s,ticks,sleeping=false){
     const p=s.player;
     const previous=s.time;
     const previousDay=clock(s).day;
     s.time+=ticks;
+    if(!sleeping){
+      const before=awakeHours(s);
+      p.awakeTicks+=ticks;
+      const after=awakeHours(s);
+      if(before<42&&after>=42)note(s,'Sleep soon. At 48 hours awake you start losing health.');
+      const penalties=h=>Math.max(0,1+Math.floor((h-48)/6));
+      const loss=5*(penalties(after)-penalties(before));
+      if(loss){
+        p.health=Math.max(0,p.health-loss);
+        note(s,'Sleep deprivation cost '+loss+' health. Sleep at least 4 hours.');
+      }
+    }
+    const hungerPenalties=time=>Math.max(0,1+Math.floor(-foodTicks(s,time)/(ticksPerDay/4)));
+    const hungerLoss=10*(hungerPenalties(s.time)-hungerPenalties(previous));
+    if(hungerLoss){
+      p.health=Math.max(0,p.health-hungerLoss);
+      note(s,'Hunger cost '+hungerLoss+' health. Eat something from your backpack or the Diner.');
+    }
+    survival(s);
     const promise=p.shiftPromise;
     if(promise?.status==='pending'&&s.time>promise.start+30*ticksPerMinute){
       promise.status='missed';
@@ -220,6 +315,10 @@ const Town = (() => {
       note(s,'The Temp Agency gave your booking to someone else.');
     }
     const days=clock(s).day-previousDay;
+    if(days>0&&p.lease){
+      const midnight=s.time-(s.time+ticksPerDay/3)%ticksPerDay;
+      if(midnight<p.lease.until)p.showeredAt=midnight;
+    }
     if(p.lease&&s.time>=p.lease.until){p.lease=null;note(s,'Your Apartments lease expired.');}
     if(days>0&&p.savings>0)p.savings=roundMoney(p.savings*1.001**days);
     const due=p.checkupAt+ticksPerMonth;
@@ -228,15 +327,101 @@ const Town = (() => {
     const newlyOverdue=daysOverdue(s.time)-daysOverdue(previous);
     if(newlyOverdue>0&&p.health>20)p.health=Math.max(20,p.health-2*newlyOverdue);
   }
+  const station=16;
+  const punchCost=4;
+  function inReach(s,a){
+    return streetResidents(s).includes(a)&&distance(s.player,a)<=19&&clearPath(s.player,a);
+  }
+  function punch(s,a){
+    const p=s.player;
+    if(p.ending||p.jailed||s.tick<p.readyAt||!inReach(s,a))return false;
+    if(!exert(p,punchCost))return false;
+    Object.assign(p,{target:null,route:[],walking:false,seated:false,readyAt:s.tick+20});
+    p.strike={x:a.x,y:a.y,until:s.tick+7};
+    const memory=a.social??={};
+    Object.assign(memory,{hurt:true,reference:false,cooldown:s.tick+60});
+    delete memory.opener;
+    delete a.approachUntil;
+    (p.friends??={})[a.id]={level:0,period:s.issue};
+    if(a.id===1)s.rumors.confidence=false;
+    a.hitAt=s.tick;
+    if(!s.officer){
+      const nearest=busStops.filter(stop=>distance(stop,p)>65).sort((a,b)=>distance(a,p)-distance(b,p))[0];
+      const {x,y}=nearest;
+      s.officer={x,y,prevX:x,prevY:y,color:'#345387',route:[]};
+    }
+    s.officer.until=s.tick+360;
+    note(s,'You hit '+a.name+'. Police are coming.');
+    return true;
+  }
+  function arrest(s){
+    const p=s.player;
+    if(!s.officer||p.ending)return;
+    const {x,y}=places[station].door;
+    Object.assign(p,{x,y,prevX:x,prevY:y,jailed:true,arrests:(p.arrests||0)+1,
+      walking:false,target:null,route:[],seated:false});
+    s.trackedRoom=null;
+    s.officer=null;
+    note(s,'Arrested for fighting. Six hours in jail.');
+  }
+  function serveSentence(s){
+    if(!s.player.jailed)return false;
+    s.player.jailed=false;
+    advanceClock(s,360*ticksPerMinute);
+    if(!s.player.ending)note(s,'Released from jail after six hours.');
+    return true;
+  }
+  function pursue(s){
+    const officer=s.officer,p=s.player;
+    if(!officer||p.ending)return;
+    officer.prevX=officer.x;officer.prevY=officer.y;
+    const direct=clearPath(officer,p);
+    if(!direct&&(!officer.route.length||s.tick%20===0)){
+      officer.route=destination(officer,{x:p.x,y:p.y});
+    }
+    if(direct)officer.route=[];
+    const goal=direct?p:officer.route[0];
+    if(advance(officer,goal,2.45))officer.route.shift();
+    if(distance(officer,p)<13&&clearPath(officer,p))arrest(s);
+    else if(s.tick>=officer.until){
+      s.officer=null;
+      note(s,'The police pursuit ended.');
+    }
+  }
   function step(s,conversationPartner=null,updateClock=true){
+    if(s.player.jailed||s.player.ending||energyDepleted(s.player))return;
     s.tick++;
     if(updateClock)advanceClock(s,clockRate);
+    const p=s.player;
+    if(updateClock&&p.seated&&!p.target&&!p.ending&&p.energy<100){
+      const day=clock(s).day;
+      if(p.restDay!==day){p.restDay=day;p.restGains=0;p.restTicks=0;}
+      if(p.restGains<5&&(p.restTicks+=clockRate)>=ticksPerMinute){
+        p.restTicks-=ticksPerMinute;
+        p.restGains++;
+        p.energy=Math.min(100,p.energy+1);
+      }
+    }
     if(s.tick%300===1){
       s.issue++;s.claimed=null;
-      if(s.issue===1)note(s,'A shouting match just broke out outside the Diner.');
+      if(s.issue===1)note(s,'The cook and a company rep got into a fight outside the Diner.');
     }
     for(const a of s.people){
       if(a===conversationPartner)continue;
+      if(s.tick-a.hitAt<=18){
+        if(s.tick-a.hitAt===11&&inReach(s,a)){
+          a.strike={x:p.x,y:p.y,until:s.tick+6};
+          p.hitAt=s.tick;
+          p.health=Math.max(0,p.health-5);
+          survival(s);
+          note(s,a.name+' hit back. Health −5.');
+        }
+        continue;
+      }
+      if(a.approachUntil>s.tick&&clearPath(a,s.player)){
+        if(distance(a,s.player)>18)advance(a,s.player,1.15);
+        continue;
+      }
       const reached=advance(a,places[a.target],0.95+a.id*.035);
       if(!reached)continue;
       if(a.target===4 && a.knows!==s.issue && !s.claimed)learn(s,a);
@@ -260,28 +445,33 @@ const Town = (() => {
     }
     updateRumors(s);
     if(s.player.target && walk(s,s.player.target,2.8*s.player.speedMultiplier))s.player.target=s.player.route?.shift()||null;
+    pursue(s);
   }
   function friendship(s,a){return s.player.friends?.[a.id]?.level||0;}
   function conversationPatience(s,resident){
-    return 2+friendship(s,resident)+Math.max(outfits[outfitId(s.player)].patience,cleanClothes(s)?1:0)+Math.floor(s.player.charisma/40);
+    return 2+friendship(s,resident)+Math.max(outfits[outfitId(s.player)].patience,outfits[bottomId(s.player)].patience||0,cleanClothes(s)?1:0)+Math.floor(skill(s.player,'charisma')/40);
   }
   function leaveConversation(s,resident){
     const destination=places[resident.target];
     if(resident.plan!=='work'&&distance(resident,destination)<2)decide(s,resident,'visit');
   }
+  function willing(s,a){
+    return !dressMessage(s)&&!a.social?.hurt&&a.social?.repairPeriod!==s.issue&&
+      (a.id!==1||!s.rumors.heardByKit||a.social?.madePeace);
+  }
   function befriend(s,a){
+    if(!willing(s,a)||hygiene(s).level===2)return false;
     const friends=s.player.friends??={};
     const previous=friends[a.id];
     if(previous?.period===s.issue||previous?.level===3)return false;
-    if(!exert(s.player,2))return false;
     friends[a.id]={level:Math.min(3,(previous?.level||0)+1),period:s.issue};
     s.player.charisma+=2;
     return true;
   }
   const dinerReports = {
     nell:{source:'Nell', text:'I heard Kit took the cook’s shift. The cook walked out after the argument.'},
-    kit:{source:'Kit', text:'Rosa asked me to cover after the cook quit. I didn’t take anyone’s shift.'},
-    rosa:{source:'Rosa', text:'The cook had already quit when I called Kit. I filled that shift, but I still need someone permanent.'},
+    kit:{source:'Kit', text:'Rosa asked me to cover after the cook quit. I packed the last box myself. Forty lunches, all told.'},
+    rosa:{source:'Rosa', text:'The cook had already quit when I called Kit. The Corp wanted a signature for 120 lunches. We only packed 40. Bea printed the invoices. Ask her.'},
     backlash:{source:'Kit', text:'Word got back to me that you told someone I stole a shift. I’m not putting my name on the line for you.'},
     reference:{source:'Kit', text:'Thanks for asking me before spreading it. I’ll tell Rosa, or anyone at The Corp, you gave me a fair shot.'}
   };
@@ -301,12 +491,13 @@ const Town = (() => {
     if(distance(relay,kit)>40&&s.tick<rumor.deliveryTick+180)return;
     rumor.deliveryTick=null;
     rumor.heardByKit=true;
+    if(kit.social){kit.social.madePeace=false;kit.social.reference=false;}
     rumor.confidence=false;
   }
   function rumorGreeting(s,resident){
     if(s.issue<1)return '';
     const rumor=s.rumors;
-    if(resident.id===1&&rumor.heardByKit)return 'Someone told me what you said about my shift.';
+    if(resident.id===1&&rumor.heardByKit&&!resident.social?.madePeace)return 'Someone told me what you said about my shift.';
     if(!rumor.reports.some(report=>report.id==='nell')){
       if(resident.id===5)return 'Did you hear about that fight?';
       if(resident.id===1)return 'If you heard about the diner, ask Nell what she saw. I’ll give you my side, too.';
@@ -328,15 +519,20 @@ const Town = (() => {
       topics.push({id:'spread',label:'Repeat the story about Kit'});
     return topics;
   }
+  function passRumor(s,resident){
+    const rumor=s.rumors;
+    if(![0,2,3,4].includes(resident.id)||rumor.passedBy!==null||rumor.confidence||dressMessage(s)||hygiene(s).level===2)return '';
+    note(s,'You repeated the story about Kit to '+resident.name+'.');
+    rumor.passedBy=resident.id;
+    rumor.deliveryTick=s.tick+60;
+    return 'Kit stole a shift? I’ll ask around.';
+  }
   function discussRumor(s,resident,id){
+    if(dressMessage(s))return dressMessage(s);
+    if(hygiene(s).level===2)return hygiene(s).message;
     if(!rumorTopics(s,resident).some(topic=>topic.id===id))return '';
     const rumor=s.rumors;
-    if(id==='spread'){
-      note(s,'You repeated Nell’s story to '+resident.name+'.');
-      rumor.passedBy=resident.id;
-      rumor.deliveryTick=s.tick+60;
-      return 'Kit stole a shift? That’s a big claim. I’ll ask around.';
-    }
+    if(id==='spread')return passRumor(s,resident);
     if(id==='reference')rumor.confidence=true;
     return recordRumor(s,id);
   }
@@ -345,40 +541,147 @@ const Town = (() => {
     if(topic&&s.rumors.reports.some(report=>report.id===topic))return topic;
     return '';
   }
+  function streetGreeting(resident,message,returning=false){
+    const words=message.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(/\s+/);
+    if(words.at(-1)===resident.name.toLowerCase())words.pop();
+    if(!/^(?:h+i+|he+y+|he+ll+o+|yo+|hiya|hey there|hi there|good morning|good evening)$/.test(words.join(' ')))return '';
+    const greetings=returning?
+      ['Hey, good to see you.','Hey again.','Oh hey!','Hey.','Hey, you!','You again!']:
+      ['Hi there!','Hey.','Hey!','Hi.','Hey hey!','Oh, hi.'];
+    return greetings[resident.id]||'Hey!';
+  }
   function gossip(s,a){
-    if(friendship(s,a)<2)return '';
-    if(a.id===0)return 'Baggy pants are in. I sell them at the Market for $8.';
-    if(a.id===2)return 'The Corp buries complaints as “community expenses.” The real numbers are in the ledger. I kept some old invoices too. Ask about them at the Local Newspaper.';
+    if(dressMessage(s))return dressMessage(s);
+    if(hygiene(s).level===2)return hygiene(s).message;
+    if(friendship(s,a)<2||!willing(s,a))return '';
+    if(s.player.ordinance)return 'The council voted. Now anyone can see what the town pays for lunch.';
+    if(a.id===0)return 'Baggy pants are in. The Clothes Shop next to the newspaper sells them for $8.';
+    if(a.id===2&&s.player.published)return 'My name is in the paper now. I’ll tell the council exactly what I saw.';
+    if(a.id===2)return 'I printed three invoices for the same 40 lunches. The Corp’s ledger will show what they charged. Meet me at the Newspaper and we’ll check my copies.';
     if(a.id===4)return 'The Town Hall can write an ordinance if someone brings proof.';
-    return 'Nell says the diner lost a cook after that fight. The manager is interviewing.';
+    if(a.id===1)return s.rumors.heardByKit&&!a.social?.madePeace?'I heard what you said about my shift.':'I boxed forty lunches. Ask Rosa why the paperwork said more.';
+    return s.player.rank?'The diner’s cook walked out over a delivery slip. Ask Rosa about it.':'Rosa needs a cook. Ask her what happened before you take the shift.';
   }
   function advancePeriod(s){
+    if(s.player.ending)return;
     const next=(Math.floor((s.tick-1)/300)+1)*300+1;
-    while(s.tick<next)step(s,null,false);
+    while(s.tick<next&&!s.player.ending)step(s,null,false);
+  }
+  function dinerDayDone(s){
+    const work=s.player.workday;
+    return work?.day===clock(s).day&&work[0]>=480;
+  }
+  function canSleep(s,recovery=50){
+    return s.player.energy<recovery||awakeHours(s)>=16||dinerDayDone(s);
   }
   function sleep(s,room=null){
     const p=s.player;
+    if(p.ending||energyDepleted(p))return 'This run is over.';
     const recovery=room?.recovery||50;
-    if(p.energy>=recovery)return 'You’re already more rested than this spot can make you.';
+    if(!canSleep(s,recovery))return 'You’re already more rested than this spot can make you.';
     const full=480*ticksPerMinute;
     const elapsedToday=(s.time+480*ticksPerMinute)%ticksPerDay;
     const untilAlarm=Number.isInteger(p.alarm)?
       (p.alarm*ticksPerMinute-elapsedToday+ticksPerDay)%ticksPerDay||ticksPerDay:Infinity;
-    const duration=Math.min(full,untilAlarm);
+    const planned=dinerDayDone(s)?ticksPerDay-s.time%ticksPerDay:full;
+    const duration=Math.min(planned,untilAlarm);
+    const rested=Math.min(full,duration);
     p.target=null;
-    for(let i=0;i<Math.ceil(800*duration/full);i++)step(s,null,false);
-    advanceClock(s,duration);
-    p.energy+=Math.floor((recovery-p.energy)*duration/full);
-    const exposure=room?0:Math.min(p.health,Math.ceil(3*duration/full));
+    for(let i=0;i<Math.ceil(800*rested/full);i++)step(s,null,false);
+    advanceClock(s,duration,true);
+    if(rested>=full/2){
+      p.foodEnergy=0;
+      p.awakeTicks=0;
+    }
+    p.energy+=Math.floor(Math.max(0,recovery-p.energy)*rested/full);
+    const exposure=room?0:Math.min(p.health,Math.ceil(3*rested/full));
     p.health-=exposure;
+    survival(s);
     const message=(room?'You slept in the '+room.name.toLowerCase():'You slept on the street')+
-      (untilAlarm<=full?'. Your alarm went off.':'.')+' Energy is now '+p.energy+'%.'+
+      (untilAlarm<=planned?'. Your alarm went off.':'.')+' Energy is now '+p.energy+'%.'+
       (exposure?' Sleeping outside cost '+exposure+' health.':'');
     note(s,message);
     return message;
   }
+  function showerPrice(s){
+    if(s.player.lease)return 0;
+    const {price}=balance.shower;
+    return s.player.cash<price&&hygiene(s).body===2?0:price;
+  }
+  // Coordinates are the walkable standing positions in front of each prop.
+  const busStops=[
+    ['Downtown',376,283],['North',200,0],['West',-66,266],
+    ['East',1053,237],['South',357,492]
+  ].map(([name,x,y])=>({kind:'bus',name:name+' stop',x,y,label:'Ride Route 63',width:41,height:35}));
+  const busDestinations=[
+    ...entrances.map(({room,door})=>({name:places[room].name,room,...door})),
+    ...busStops
+  ];
+  function atShelter(point,stop){
+    return Math.abs(point.x-stop.x)<=stop.width&&point.y>=stop.y-4&&point.y<=stop.y+stop.height;
+  }
+  function busStopAt(point){
+    return busStops.find(stop=>atShelter(point,stop));
+  }
+  function fare(from,to){
+    const length=distance(from,to);
+    return length<300?3:length<650?4:5;
+  }
+  function ride(s,from,to){
+    const p=s.player;
+    if(p.jailed||p.ending||!busStops.includes(from)||(!atShelter(p,from)&&distance(p,from)>19)||
+      !busDestinations.includes(to)||from===to)return false;
+    const price=fare(from,to);
+    if(p.cash<price)return false;
+    Object.assign(p,{cash:roundMoney(p.cash-price),x:to.x,y:to.y,prevX:to.x,prevY:to.y,
+      walking:false,seated:false,target:null,route:[]});
+    s.trackedRoom=null;
+    note(s,'Route 63 · '+to.name+' · $'+price);
+    return true;
+  }
+  const streetItems=[
+    ...[[134,168],[420,252],[582,171],[135,-79],[324,-73],[665,-93],...busStops.map(({x,y})=>[x-9,y+32])]
+      .map(([x,y])=>({x,y,kind:'bench',label:'Sit on bench',width:17,height:14})),
+    ...busStops,
+    {x:412,y:-62,kind:'paper',label:'Read the headline',width:12,height:28},
+    ...[[255,130],[742,348],[186,-72],[-273,383],[1026,365]]
+      .map(([x,y])=>({x,y,id:x+','+y,kind:'apple',label:'Pick an apple',width:21,height:55}))
+  ];
+  function streetItemAt(point){
+    return streetItems.find(item=>item.kind==='bus'?atShelter(point,item):
+      Math.abs(item.x-point.x)<=item.width&&point.y>=item.y-item.height&&point.y<=item.y+4);
+  }
+  function nearbyItem(p){
+    return streetItems.find(item=>distance(p,item)<=19)||busStopAt(p);
+  }
+  function useStreetItem(s,item){
+    const p=s.player;
+    if(p.ending||!streetItems.includes(item)||distance(p,item)>19)return '';
+    if(item.kind==='bench'){
+      if(p.seated){p.seated=false;return 'You stood up.';}
+      Object.assign(p,{x:item.x,y:item.y,target:null,route:[],walking:false,seated:true});
+      return 'Resting. Recover 1 energy per minute, up to 5 each day.';
+    }
+    if(item.kind==='paper')return newspaperHeadline(s)+'.';
+    if(item.kind==='apple'){
+      const day=clock(s).day;
+      if(p.picked?.[item.id]===day)return 'No ripe apples left on this tree today.';
+      (p.picked??={})[item.id]=day;
+      p.bag.apple=(p.bag.apple||0)+1;
+      return 'Picked an apple for your backpack.';
+    }
+    return '';
+  }
   function leaseRoom(s,index){
     const p=s.player;
+    if(index===leaseActions.shower){
+      const price=showerPrice(s);
+      if(p.cash<price)return 'A shower costs $'+price+'.';
+      p.cash=roundMoney(p.cash-price);
+      advanceClock(s,balance.shower.minutes*ticksPerMinute);
+      p.showeredAt=s.time;
+      return 'Shower complete. You’re fresh for two days.';
+    }
     if(index===leaseActions.sleep)return p.lease?sleep(s,roomsForRent[p.lease.room]):'Rent a room before sleeping here.';
     if(index===leaseActions.cancel){
       if(!p.lease)return 'You don’t have a lease to cancel.';
@@ -398,33 +701,69 @@ const Town = (() => {
     const fromCash=Math.min(p.cash,room.price);
     p.cash=roundMoney(p.cash-fromCash);
     p.checking=roundMoney(p.checking-(room.price-fromCash));
+    p.showeredAt=s.time;
     p.lease={room:index,until:s.time+ticksPerMonth};
     return 'You rented a '+room.name.toLowerCase()+' for 30 days. You can sleep here now.';
   }
   const outfits={
-    casual:{name:'Casual clothes',price:0,reach:26,patience:0},
-    baggy:{name:'Baggy pants',price:8,reach:42,patience:1,style:'#42718f',benefit:'Trendier first impression'},
-    jacket:{name:'Work jacket',price:18,reach:34,patience:1,style:'#aa7747',benefit:'Save 3 energy on deliveries and temp gigs'},
-    blazer:{name:'Blazer',price:32,reach:38,patience:2,style:'#6c638f',benefit:'Residents give you more time to talk'}
+    none:{name:'No outfit',reach:26,patience:0},
+    baggy:{bottom:true,name:'Baggy pants',price:8,reach:42,patience:1,style:'#42718f',bonus:{charisma:5},benefit:'Longer reach'},
+    jacket:{name:'Work jacket',price:18,reach:34,patience:1,style:'#aa7747',bonus:{strength:5},benefit:'−3 energy on deliveries and temp gigs'},
+    blazer:{name:'Blazer',price:32,reach:38,patience:2,style:'#6c638f',bonus:{charisma:10},benefit:'Longer chats'},
+    casual:{name:'Basic tee',price:0,reach:26,patience:0,style:'#eb7739',benefit:'Unlocks conversation'},
+    track:{name:'Track jacket',price:14,reach:30,patience:0,style:'#339987',bonus:{fitness:12}},
+    vest:{name:'Gym vest',price:22,reach:28,patience:0,style:'#c64a42',bonus:{strength:10}},
+    knit:{name:'Study sweater',price:20,reach:30,patience:1,style:'#cb9141',bonus:{intelligence:5}},
+    varsity:{name:'Varsity coat',price:36,reach:38,patience:1,style:'#4169af',bonus:{fitness:8,charisma:6}},
+    pants:{bottom:true,name:'Basic pants',price:0,style:'#455971',benefit:'Free with your first top'},
+    jeans:{bottom:true,name:'Jeans',price:12,style:'#365991',bonus:{strength:4}},
+    skirt:{bottom:true,name:'Pleated skirt',price:10,style:'#ad4969',bonus:{charisma:6}},
+    shorts:{bottom:true,name:'Running shorts',price:9,style:'#2e7565',bonus:{fitness:7}}
   };
   const foods={
-    snacks:{name:'Trail mix',price:balance.snack.price,energy:balance.snack.gain,health:0},
-    fruit:{name:'Fruit cup',price:5,energy:5,health:10},
-    drink:{name:'Sports drink',price:7,energy:20,health:0},
-    sandwich:{name:'Sandwich',price:9,energy:26,health:5}
+    snacks:{name:'Trail mix',food:25,price:balance.snack.price,energy:balance.snack.gain,health:0},
+    fruit:{name:'Fruit cup',food:20,price:5,energy:5,health:10},
+    drink:{name:'Sports drink',food:0,drink:true,price:7,energy:20,health:0},
+    sandwich:{name:'Sandwich',food:50,price:9,energy:26,health:5},
+    apple:{name:'Apple',food:12,price:2,energy:3,health:4},
+    bagel:{name:'Bagel',food:35,price:5,energy:8,health:0},
+    salad:{name:'Garden salad',food:40,price:8,energy:6,health:16},
+    yogurt:{name:'Yogurt',food:30,price:6,energy:9,health:8},
+    rice:{name:'Rice bowl',food:75,price:12,energy:18,health:6}
   };
   const dinerMeals=[
-    {name:'Soup and toast',price:7,energy:15,health:10,minutes:20},
-    {name:'Breakfast plate',price:12,energy:35,health:5,minutes:30}
+    {name:'Soup and toast',food:60,price:7,energy:15,health:10,minutes:20},
+    {name:'Breakfast plate',food:100,price:12,energy:35,health:5,minutes:30}
   ];
   function outfitId(p){
-    return p.outfit||(p.baggy?'baggy':'casual');
+    return p.outfit||(p.baggy?'casual':'none');
+  }
+  function bottomId(p){
+    return p.bottom||(p.baggy?'baggy':'none');
+  }
+  function wearing(p,id){
+    return id!=='none'&&(outfitId(p)===id||bottomId(p)===id);
+  }
+  function outfitKey(p){
+    return outfitId(p)+'/'+bottomId(p);
+  }
+  function skill(p,key){
+    return p[key]+(outfits[outfitId(p)].bonus?.[key]||0)+(outfits[bottomId(p)].bonus?.[key]||0);
+  }
+  function dressMessage(s){
+    return outfitId(s.player)==='none'?'Get dressed first. The Clothes Shop has a free tee and pants.':'';
   }
   function equip(s,id){
-    if(!Object.hasOwn(outfits,id)||(id!=='casual'&&!s.player.clothes?.[id]&&!(id==='baggy'&&s.player.baggy)))return false;
-    if(s.player.baggy)(s.player.clothes??={}).baggy=true;
-    s.player.outfit=id;
-    s.player.baggy=id==='baggy';
+    const p=s.player;
+    if(!Object.hasOwn(outfits,id)||id==='none'||(!p.clothes?.[id]&&!(id==='baggy'&&p.baggy)))return false;
+    const clothes=p.clothes??={};
+    if(p.baggy)clothes.baggy=true;
+    // Complete the first purchase with the complimentary starter pieces.
+    clothes.casual=clothes.pants=true;
+    p.outfit??='casual';
+    p.bottom??=p.baggy?'baggy':'pants';
+    p[outfits[id].bottom?'bottom':'outfit']=id;
+    p.baggy=p.bottom==='baggy';
     return true;
   }
   function buyOutfit(s,id){
@@ -438,17 +777,26 @@ const Town = (() => {
     equip(s,id);
     return 'You bought and put on '+item.name.toLowerCase()+'.';
   }
+  function foodGain(s,food){
+    return Math.min(food.energy,30-s.player.foodEnergy,100-s.player.energy);
+  }
   function canEat(s,food){
-    return (food.energy>0&&s.player.energy<100)||(food.health>0&&s.player.health<100);
+    return (food.food>0&&foodPercent(s)<=99)||foodGain(s,food)>0||(food.health>0&&s.player.health<100);
   }
   function recover(s,food){
     const p=s.player;
-    p.energy=Math.min(100,p.energy+food.energy);
+    if(food.food){
+      p.foodReserve=Math.min(ticksPerDay,Math.max(0,foodTicks(s))+ticksPerDay*food.food/100);
+      p.lastMeal=s.time;
+    }
+    const gain=foodGain(s,food);
+    p.foodEnergy+=gain;
+    p.energy+=gain;
     p.health=Math.min(100,p.health+food.health);
   }
   function eat(s,id='snacks'){
     const food=Object.hasOwn(foods,id)?foods[id]:null;
-    if(!food||!s.player.bag[id]||!canEat(s,food))return false;
+    if(s.player.ending||energyDepleted(s.player)||!food||!s.player.bag[id]||!canEat(s,food))return false;
     s.player.bag[id]--;
     recover(s,food);
     return true;
@@ -464,33 +812,71 @@ const Town = (() => {
   function dinerMeal(s,food){
     const p=s.player;
     if(!isOpen(s,0)||!serviceFits(s,0,food.minutes))return 'There isn’t enough time to eat before closing.';
-    if(!canEat(s,food))return 'You’re already fully rested and feeling well.';
+    if(!canEat(s,food))return 'You just ate. Come back when you’re hungry.';
     if(p.cash<food.price)return 'This meal costs $'+food.price+'.';
     p.cash=roundMoney(p.cash-food.price);
-    advanceClock(s,ticksPerMinute*food.minutes);
     recover(s,food);
+    advanceClock(s,ticksPerMinute*food.minutes);
     return food.name+' finished. Energy '+p.energy+'%, health '+p.health+'%.';
   }
-  const marketStock=[
-    ['clothing','baggy'],['food','snacks'],['clothing','jacket'],['clothing','blazer'],
-    ['food','fruit'],['food','drink'],['food','sandwich']
-  ];
+  function shareLunch(s,a){
+    const p=s.player,meal=dinerMeals[0];
+    if(!willing(s,a)||!friendship(s,a)||hygiene(s).level===2||p.ending)return {ok:false,line:'Maybe another day.'};
+    if(!serviceFits(s,0,meal.minutes))return {ok:false,line:'Too late for soup today.'};
+    if(p.cash<meal.price||a.cash<meal.price)return {ok:false,line:'We’re short on cash.'};
+    p.cash=roundMoney(p.cash-meal.price);
+    a.cash=roundMoney(a.cash-meal.price);
+    recover(s,meal);
+    p.target=null;p.route=[];
+    const {x,y}=places[0].door;
+    Object.assign(p,{x,y,prevX:x,prevY:y,seated:false});
+    Object.assign(a,{x:x-15,y,prevX:x-15,prevY:y,target:0,rest:60,plan:'visit'});
+    advanceClock(s,meal.minutes*ticksPerMinute);
+    if(!p.ending)befriend(s,a);
+    note(s,'You shared lunch with '+a.name+' at the Diner.');
+    return {ok:true,line:'Glad we did this. Next time I’m getting the toast.'};
+  }
+  const marketStock=Object.keys(foods);
+  const clothingStock=Object.keys(outfits).filter(id=>id!=='none');
   function workEnergy(s,room,index,energy){
     return outfitId(s.player)==='jacket'&&(room===12||room===3&&index===1)?energy-3:energy;
   }
   function hasReference(s){
-    return (s.player.tempCompleted||0)>=2||s.rumors.confidence||s.people.some(person=>friendship(s,person)>=2&&(person.id!==1||!s.rumors.heardByKit));
+    return (s.player.tempCompleted||0)>=2||s.rumors.confidence||s.people.some(person=>willing(s,person)&&!person.social?.debt&&(friendship(s,person)>=2||person.social?.reference));
+  }
+  function hygiene(s){
+    const p=s.player;
+    const showerHours=Math.max(0,(s.time-p.showeredAt)*24/ticksPerDay);
+    const laundryHours=Math.max(0,(s.time-p.washedAt)*24/ticksPerDay);
+    const severity=(hours,limit)=>hours>=limit+24?2:hours>=limit?1:0;
+    const body=severity(showerHours,48),clothes=severity(laundryHours,96);
+    const level=Math.max(body,clothes);
+    const task=body===2&&clothes===2?'shower at Apartments and wash your clothes at the Laundromat':
+      body>=clothes?'shower at Apartments':'wash your clothes at the Laundromat';
+    return {body,clothes,level,showerHours,laundryHours,room:body>=clothes?5:11,
+      message:level===2?'Yuck! Please '+task+' before coming back.':
+        level===1?'You’re starting to smell. Time to '+task+'.':''};
+  }
+  function hygieneBlock(s,room,index){
+    const status=hygiene(s);
+    if(status.level<2&&!dressMessage(s))return '';
+    // Keep essentials, self-service shopping, and independent study available.
+    if([5,8,9,13,14,station].includes(room)||room===11&&index===0||
+      room===3&&index>=2&&index!==99||room===0&&(index===6||index===7)||
+      room===12&&index===2||room===2)return '';
+    return dressMessage(s)||status.message;
   }
   function cleanClothes(s){
-    return s.player.cleanOutfit===outfitId(s.player)&&s.time<(s.player.cleanUntil||0);
+    return s.player.cleanOutfit===outfitKey(s.player)&&s.time<(s.player.cleanUntil||0);
   }
   function presentable(s){
-    return outfitId(s.player)!=='casual'||cleanClothes(s);
+    return !dressMessage(s)&&(outfitId(s.player)!=='casual'||bottomId(s.player)!=='pants'||cleanClothes(s));
   }
   function dinerExperience(s){
     return s.player.shifts>=2||(s.player.shifts>=1&&hasReference(s))||(s.player.tempCompleted||0)>=2;
   }
   function reserveOpening(s){
+    if(dressMessage(s)||hygiene(s).level===2)return false;
     const p=s.player;
     if(p.rank!==1||p.shiftPromise?.status==='pending')return false;
     p.shiftPromise={start:clock(s).day*ticksPerDay,status:'pending'};
@@ -499,17 +885,24 @@ const Town = (() => {
   }
   function corporateInterview(s,answer){
     const p=s.player;
-      if(p.rank>=2)return 'You already work at The Corp.';
-      if(p.intelligence<30)return 'Recruiter: Reach 30 intelligence at the Town Hall first.';
-      if(!dinerExperience(s)||!presentable(s))return 'Recruiter: Dress for work and bring two completed shifts, or one diner shift and a trusted resident’s reference.';
-      if(answer!==1)return 'Recruiter: We need someone who checks the records carefully. You can try again.';
-      p.rank=2;p.shifts=0;
-      return 'Hired as a clerk. Each office shift pays $'+balance.shifts[2].pay+'.';
+    if(p.rank>=2)return 'You already work at The Corp.';
+    if(skill(p,'intelligence')<30)return 'Recruiter: Reach 30 intelligence at the Library first.';
+    if(!dinerExperience(s))return 'Recruiter: Complete two diner shifts, one with a reference, or two Temp Agency assignments.';
+    if(!presentable(s))return 'Recruiter: Wash your clothes at the Laundromat or pick an outfit at the Clothes Shop.';
+    if(answer!==1)return 'Recruiter: We need someone who checks the records carefully. You can try again.';
+    if(p.shiftPromise?.status==='pending'){
+      p.shiftPromise.status='released';
+      note(s,'Rosa gave your opening shift to Kit when you took the office job.');
+    }
+    if(storyEvents[s.storyEvent]?.stage==='first_job')s.storyEvent=null;
+    p.rank=2;p.shifts=0;
+    return 'Hired as a clerk. Each office shift pays $'+balance.shifts[2].pay+'.';
   }
   function finishDinerInterview(s,hired){
+    if(dressMessage(s)||hygiene(s).level===2)return false;
     const p=s.player;
     if(p.rank!==0||s.issue<(p.retryAt||0))return false;
-    if(hired){p.rank=1;return true;}
+    if(hired){p.rank=1;p.dinerHired=true;return true;}
     p.retryAt=s.issue+2;
     return false;
   }
@@ -527,15 +920,48 @@ const Town = (() => {
     const reference=presentable(s)||hasReference(s);
     return finishDinerInterview(s,score>=(reference?2:3));
   }
+  function councilWitness(s){
+    return s.player.hasWitness||s.rumors.confidence||s.people.some(a=>
+      friendship(s,a)>=2&&willing(s,a));
+  }
+  function caseNotes(s){
+    const p=s.player,notes=[];
+    if(p.deliverySlip)notes.push('Diner receipt · 40 lunches packed for Route 63.');
+    if(p.contractRead)notes.push('Library · The town authorized one delivery of 40 lunches on Route 63.');
+    if(p.paperLead)notes.push('Bea’s invoices · The same delivery was billed three times.');
+    if(p.ledgerRead)notes.push('The Corp ledger · The town paid for 120 lunches. Eighty were never delivered.');
+    if(p.published)notes.push('Newspaper · The invoices are public and a source will testify.');
+    if(p.ordinance)notes.push('Town Hall · The council voted for public bids. Decide whether to sign your testimony or lead the company.');
+    return notes;
+  }
+  function investigation(s){
+    const p=s.player;
+    if(p.rank===4)return {text:'Cancel the false Route 63 contracts at The Corp.',room:1};
+    if(p.ordinance)return {text:'Sign your testimony at Town Hall to finish, or switch to your career in the notebook.',room:6};
+    if(p.paperLead&&!p.published)return {text:'Ask the Newspaper to publish the verified invoices.',room:10};
+    if(p.evidence){
+      if(councilWitness(s))return {text:'Present the records and your witness at Town Hall.',room:6};
+      if(s.storyEvent==='quiet_witness')return {text:'Meet the contractor at Town Hall before the vote.',room:6};
+      return {text:s.rumors.passedBy===null?'Earn a resident’s trust (2/3) or ask Kit about the shift and keep their story private.':'Earn another resident’s trust (2/3) to get a witness. Kit heard you repeated the rumor.',room:null};
+    }
+    if(!p.deliverySlip&&!s.rumors.reports.some(r=>r.id==='rosa'))return {text:'Ask Rosa at the Diner why the cook walked out.',room:0};
+    if(skill(p,'intelligence')<30)return {text:'Check the Route 63 contract at the Library. Reach 30 intelligence ('+skill(p,'intelligence')+'/30).',room:14};
+    const trust=friendship(s,s.people.find(a=>a.id===2));
+    if(trust<2)return {text:'Befriend Bea in the purple shirt ('+trust+'/2). She printed the invoices. Look for her outside during the day.',room:null};
+    return {text:'Compare Bea’s invoices with the public records at the Newspaper.',room:10};
+  }
   function objective(s){
     const p=s.player;
+    const status=hygiene(s);
+    if(status.level===2&&!p.ending)return {text:status.message,room:status.room};
     if(p.ending)return {text:'Run complete.',room:null};
-    if(p.paperLead&&!p.published&&!p.ordinance)return {text:'Ask the Local Newspaper to publish the verified invoices.',room:10};
-    if(p.published&&!p.ordinance)return {text:'Bring the published records and your witness to Town Hall.',room:6};
-    if(p.published&&p.ordinance&&p.rank<3)return {text:'Go public at Town Hall to finish your run, or keep working toward The Corp.',room:6};
+    if(dressMessage(s))return {text:dressMessage(s),room:13};
+    if(p.followCase)return investigation(s);
+
+
     if(p.rank===0){
       if((p.tempCompleted||0)>=2){
-        if(p.intelligence<30)return {text:'Your temp reference qualifies you for The Corp. Study at Town Hall to reach 30 intelligence.',room:6};
+        if(skill(p,'intelligence')<30)return {text:'Your temp reference qualifies you for The Corp. Study at the Library to reach 30 intelligence.',room:14};
         if(!presentable(s))return {text:'Wash your outfit before interviewing at The Corp.',room:11};
         return {text:'Take your temp reference to The Corp for a clerk interview.',room:1};
       }
@@ -543,28 +969,33 @@ const Town = (() => {
       return {text:'Talk to Rosa about the opening at the Diner.',room:0};
     }
     if(p.rank===1){
+      if(p.shiftPromise?.status==='missed'&&s.time<p.shiftPromise.start+240*ticksPerMinute&&!dinerExperience(s))
+        return {text:'Kit covered the opening. Come back at noon or study at the Library.',room:14};
       if(!p.accountOpen&&!dinerExperience(s))return {text:'Open a free checking account at the Bank, east of the Doctor.',room:9};
       if(p.shiftPromise?.status==='pending'&&s.time>=p.shiftPromise.start)return {text:'Start your promised shift at the Diner by 8:30 AM.',room:0};
       if(!dinerExperience(s))return p.energy<balance.shifts[1].energy?
         {text:'Rest before your next diner shift. Sleep outside or use your rented room.',room:p.lease?5:null}:
         {text:'Work two diner shifts ('+p.shifts+'/2), work one with a resident’s reference, or complete two temp gigs.',room:0};
-      if(p.intelligence<30)return {text:'Study at Town Hall until you reach 30 intelligence ('+p.intelligence+'/30).',room:6};
-      if(!presentable(s))return {text:'Wash your outfit at the Laundromat or buy baggy pants at the Market.',room:11};
+      if(skill(p,'intelligence')<30)return {text:'Study at the Library until you reach 30 intelligence ('+skill(p,'intelligence')+'/30).',room:14};
+      if(!presentable(s))return {text:'Wash your outfit at the Laundromat or buy baggy pants at the Clothes Shop.',room:11};
       return {text:'Interview for a clerk position at The Corp.',room:1};
     }
+    if(p.rank===2&&p.shifts<2&&!p.accountOpen&&p.cash+balance.shifts[2].pay>cashLimit)
+      return {text:'Open checking at the Bank so your clerk wages fit beyond the wallet limit.',room:9};
     if(p.rank===2)return {text:p.shifts<2?'Complete two clerk shifts ('+p.shifts+'/2).':'Apply for manager.',room:1};
     if(p.rank===3){
-      if(!p.evidence)return {text:'Inspect The Corp’s expense ledger.',room:1};
-      if(!p.ordinance)return p.hasWitness||s.people.some(person=>friendship(s,person)>=2)?
-        {text:'Take the ledger and your witness to Town Hall.',room:6}:
-        {text:'Build a friendship to 2/3 or follow a witness lead before going to Town Hall.',room:null};
+      if(!p.evidence)return {text:'Inspect The Corp’s expense ledger for the Route 63 payments.',room:1};
+      if(!p.ordinance)return investigation(s);
       return {text:p.shifts<2?'Complete two manager shifts ('+p.shifts+'/2), or go public at Town Hall.':'Apply for CEO, or go public at Town Hall.',room:1};
     }
     return {text:'End the ghost contracts at The Corp.',room:1};
   }
   function beg(s,resident){
+    if(dressMessage(s))return dressMessage(s);
+    if(hygiene(s).level===2)return hygiene(s).message;
     const p=s.player;
     if(!resident||p.rank!==0)return '';
+    if(!willing(s,resident))return 'Not today.';
     if(p.lastAsk===s.issue)return 'Give people some time before asking again.';
     p.lastAsk=s.issue;
     p.asks=(p.asks||0)+1;
@@ -577,10 +1008,10 @@ const Town = (() => {
   }
   function shiftConflict(s,room,minutes){
     const {day,hour}=clock(s);
-    const closes=room===0?23:17;
+    const closes=hours[room][1];
     const elapsedToday=s.time%ticksPerDay;
     if(hour<8||elapsedToday+minutes*ticksPerMinute>(closes-8)*60*ticksPerMinute){
-      return 'This shift must fit between 8 AM and '+(closes===23?'11 PM':'5 PM')+'.';
+      return 'This shift must fit between 8 AM and '+(closes-12)+' PM'+'.';
     }
     const work=s.player.workday;
     if(work?.day===day&&(work[room]||0)+minutes>480)return 'You’ve worked the maximum eight hours here today.';
@@ -616,7 +1047,8 @@ const Town = (() => {
     const payment=payoutIssue(p,pay,!corporate);
     if(payment)return payment;
     if(!exert(p,energy))return tired;
-    if(!corporate&&promise?.status==='pending'&&s.time>=promise.start){
+    const kept=!corporate&&promise?.status==='pending'&&s.time>=promise.start;
+    if(kept){
       promise.status='kept';
       note(s,'Rosa remembers that you kept your word and showed up for the opening shift.');
     }
@@ -625,7 +1057,14 @@ const Town = (() => {
     advancePeriod(s);
     advanceClock(s,ticksPerMinute*60*hours);
     note(s,'You finished a shift. +$'+money(pay));
-    return (promise?.status==='kept'&&!corporate?'Rosa: Thanks for keeping your word. ':'')+'Shift complete. +$'+money(pay)+(corporate?'.':' deposited to checking.')+' Shifts at this rank: '+p.shifts+'.';
+    let clue='';
+    if(!corporate&&!p.deliverySlip){
+      p.deliverySlip=true;
+      clue=' Rosa hands you a receipt for 40 lunches. “They wanted me to sign for 120. Check Route 63 at the Library.” Open the rumor notebook to investigate.';
+    }else if(corporate&&p.rank===2&&p.shifts===1){
+      clue=' Three Route 63 payments have the same date. Only managers can open the expense ledger.';
+    }
+    return (kept?'Rosa: Thanks for keeping your word. ':'')+'Shift complete. +$'+money(pay)+(corporate?'.':' deposited to checking.')+' Shifts at this rank: '+p.shifts+'.'+clue;
   }
   function train(s,stat,activity,label){
     const p=s.player;
@@ -641,7 +1080,7 @@ const Town = (() => {
     return label+' is now '+p[stat]+'.';
   }
   const storyEvents={
-    extra_shift:{minutes:120,energy:12,pay:minimumPay(120),benefit:'+1 diner shift',stage:'first_job',room:0,label:'Cover the lunch rush',text:'Rosa needs one more pair of hands before lunch.'},
+    extra_shift:{minutes:120,energy:12,pay:minimumPay(120),benefit:'+1 diner shift',stage:'first_job',room:0,label:'Cover a short shift',text:'Rosa needs help packing the next delivery.'},
     market_favor:{minutes:45,energy:6,pay:minimumPay(45),benefit:'+2 charisma',stage:'first_job',room:3,label:'Help June with a rush order',text:'June has a rush order going out and nobody to pack it.'},
     quiet_witness:{minutes:30,energy:6,benefit:'Gain a witness for Town Hall',stage:'ledger',room:6,label:'Meet the witness',text:'A former contractor is waiting at the Town Hall with a story to tell.'},
     review_ledger:{minutes:45,energy:6,benefit:'+4 intelligence',stage:'ledger',room:1,label:'Cross-check the ledger',text:'An old invoice at The Corp may help explain the ghost contracts.'}
@@ -649,16 +1088,28 @@ const Town = (() => {
   function storyStage(s){
     if(s.storyEvent)return null;
     const p=s.player;
-    if(p.evidence&&!p.ordinance&&!s.storySeen?.ledger)return 'ledger';
-    if(p.rank===1&&p.shifts>=1&&!s.storySeen?.first_job)return 'first_job';
+    if(p.ending||p.ordinance||p.paperLead||p.published)return null;
+    if(p.evidence&&!s.storySeen?.ledger)return 'ledger';
+    if(p.rank===1&&!p.evidence&&p.shifts>=1&&!s.storySeen?.first_job)return 'first_job';
     return null;
+  }
+  function storyWait(s){
+    const event=storyEvents[s.storyEvent];
+    if(!event)return '';
+    const {room,minutes,pay}=event;
+    const name=places[room].name;
+    const opens=hours[room][0]+' AM';
+    if(!isOpen(s,room))return name+' is closed. Opens '+(openingWait(s,room).tomorrow?'tomorrow ':'')+'at '+opens+'.';
+    if(!serviceFits(s,room,minutes)||(pay&&shiftConflict(s,room,minutes)))
+      return event.label+' · Return to '+name+' tomorrow at '+opens+'.';
+    return '';
   }
   function setStoryEvent(s,id){
     const event=Object.hasOwn(storyEvents,id)?storyEvents[id]:null;
     if(!event||event.stage!==storyStage(s))return false;
     (s.storySeen??={})[event.stage]=true;
     s.storyEvent=id;
-    note(s,event.text);
+    note(s,storyWait(s)||event.text);
     return true;
   }
   function resolveStoryEvent(s,room){
@@ -666,10 +1117,10 @@ const Town = (() => {
     const event=storyEvents[id];
     if(!event||event.room!==room)return 'That opportunity is no longer here.';
     const p=s.player;
+    const wait=storyWait(s);
+    if(wait)return wait;
     const {pay,energy}=event;
     if(pay){
-      const conflict=shiftConflict(s,room,event.minutes);
-      if(conflict)return conflict;
       const payment=payoutIssue(p,pay,room===0);
       if(payment)return payment;
     }
@@ -683,16 +1134,102 @@ const Town = (() => {
     p.intelligence+=4;
     return 'The extra invoice confirms your evidence. Intelligence +4.';
   }
-  const fundPrices=[25,26.5,24.75,27,23.5,25.5,28,26];
+  const companies=[
+    {symbol:'Transit',base:13,volatility:.017},
+    {symbol:'Market',base:8,volatility:.025},
+    {symbol:'The Corp',base:42,volatility:.044},
+    {symbol:'Newspaper',base:19,volatility:.032}
+  ];
+  // Nine hourly quotes per trading day. Outside bank hours use the last close.
+  function marketHour(s){
+    const {day,hour}=clock(s);
+    return (day-1)*9+Math.max(-1,Math.min(8,hour-8));
+  }
+  // The seed belongs to the run. Reading quotes or reopening the Bank never
+  // rolls a new price. Cache the walk separately so previews stay cheap to clone.
+  const pricesByRun=new WeakMap();
+  function stockPrice(s,company,t){
+    let series=pricesByRun.get(s);
+    if(!series){
+      series=new Map();
+      pricesByRun.set(s,series);
+    }
+    let prices=series.get(company.symbol);
+    if(!prices){
+      prices=[];
+      series.set(company.symbol,prices);
+    }
+    // Keep nine pre-opening quotes for the first chart. Changes are measured
+    // against the base price so a long run doesn't compound exponentially.
+    while(prices.length<=t+9){
+      const index=prices.length;
+      let bits=s.marketSeed^Math.imul(company.base,0x9e3779b1)^Math.imul(index+1,0x85ebca6b);
+      bits=Math.imul(bits^(bits>>>16),0x7feb352d);
+      bits=Math.imul(bits^(bits>>>15),0x846ca68b);
+      const shock=((bits^(bits>>>16))>>>0)/2147483648-1;
+      const previous=prices[index-1]??company.base;
+      const change=index===0?shock*.10:.002+shock*company.volatility;
+      prices.push(Math.max(company.base*.2,previous+company.base*change));
+    }
+    return roundMoney(prices[t+9]);
+  }
+  function indexPrice(s){
+    const open=Math.floor(marketHour(s)/9)*9;
+    const ratios=companies.map(c=>stockPrice(s,c,open)/stockPrice(s,c,0));
+    return roundMoney(25*ratios.reduce((sum,r)=>sum+r,0)/ratios.length);
+  }
+  function quote(s,company){
+    const t=marketHour(s);
+    const history=Array.from({length:10},(_,i)=>stockPrice(s,company,t-9+i));
+    const price=history.at(-1);
+    const position=s.player.stocks?.[company.symbol];
+    const shares=position?.shares||0;
+    const value=roundMoney(price*shares);
+    return {price,history,shares,value,gain:roundMoney(value-(position?.cost||0))};
+  }
+  function trade(s,symbol,side,quantity,expectedPrice){
+    const p=s.player;
+    const company=companies.find(c=>c.symbol===symbol);
+    if(!company||!['buy','sell'].includes(side)||!Number.isSafeInteger(quantity)||quantity<1)return 'Choose a whole number of shares.';
+    if(p.ending||p.jailed||!isOpen(s,9))return 'Trading is closed.';
+    if(!p.accountOpen)return 'Open a free account first.';
+    const {price,shares}=quote(s,company);
+    if(price!==expectedPrice)return 'Price changed. Check the new quote before trading.';
+    const total=roundMoney(price*quantity);
+    const buying=side==='buy';
+    if(buying&&total>p.checking)return 'Not enough in checking.';
+    if(!buying&&quantity>shares)return 'You don’t own enough shares.';
+    if(!Number.isSafeInteger(Math.round(total*100)))return 'Order too large.';
+    const stocks=p.stocks??={};
+    const cost=stocks[symbol]?.cost||0;
+    stocks[symbol]=buying?{shares:shares+quantity,cost:roundMoney(cost+total)}:
+      {shares:shares-quantity,cost:roundMoney(cost*(shares-quantity)/shares)};
+    p.checking=roundMoney(p.checking+(buying?-total:total));
+    let line=(buying?'Bought ':'Sold ')+quantity+' '+symbol+(quantity===1?' share':' shares')+' for $'+money(total)+'.';
+    if(!buying){
+      const gain=roundMoney(total-(cost-stocks[symbol].cost));
+      p.realized=roundMoney((p.realized||0)+gain);
+      line+=' '+saleResult(gain);
+    }
+    note(s,line);
+    return line;
+  }
+  function saleResult(gain){
+    return gain===0?'Broke even.':(gain>0?'Profit $':'Loss $')+Math.abs(gain).toFixed(2)+'.';
+  }
   function bankStatement(s){
-    const day=clock(s).day;
-    const price=fundPrices[(day-1)%fundPrices.length];
+    const price=indexPrice(s);
     const {cash,checking,savings,fundShares}=s.player;
     const holdings=roundMoney(fundShares*price);
-    return {price,checking,savings,fundShares,holdings,netWorth:roundMoney(cash+checking+savings+holdings)};
+    const stocks=roundMoney(companies.reduce((sum,c)=>sum+stockPrice(s,c,marketHour(s))*(s.player.stocks?.[c.symbol]?.shares||0),0));
+    const debt=s.people.reduce((sum,a)=>sum+(a.social?.debt||0),0);
+    const invested=Object.values(s.player.stocks||{}).reduce((sum,pos)=>sum+pos.cost,s.player.fundCost||0);
+    const unrealized=roundMoney(holdings+stocks-invested);
+    return {price,checking,savings,fundShares,holdings,stocks,debt,unrealized,realized:s.player.realized||0,netWorth:roundMoney(cash+checking+savings+holdings+stocks-debt)};
   }
   function bankTransaction(s,index){
     const p=s.player;
+    if((index===2||index===3)&&!isOpen(s,9))return 'Trading is closed.';
     const {price,holdings}=bankStatement(s);
     if(index===4){
       if(p.accountOpen)return 'Your checking account is already open.';
@@ -727,13 +1264,17 @@ const Town = (() => {
       if(p.checking<price)return 'You need $'+money(price)+' in checking to buy a share.';
       p.checking=roundMoney(p.checking-price);
       p.fundShares++;
-      return 'Bought one share of the Juniper Fund for $'+money(price)+'.';
+      p.fundCost=roundMoney((p.fundCost||0)+price);
+      return 'Bought one share of the Index Fund for $'+money(price)+'.';
     }
     if(index===3){
       if(!p.fundShares)return 'You don’t own any shares.';
       p.checking=roundMoney(p.checking+holdings);
       p.fundShares=0;
-      return 'Sold your shares for $'+money(holdings)+'.';
+      const gain=roundMoney(holdings-p.fundCost);
+      p.fundCost=0;
+      p.realized=roundMoney((p.realized||0)+gain);
+      return 'Sold your shares for $'+money(holdings)+'. '+saleResult(gain);
     }
     return 'Choose a bank transaction.';
   }
@@ -783,12 +1324,13 @@ const Town = (() => {
   function newspaperHeadline(s){
     const story=publicStory(s);
     if(story)return publicHeadlines[story];
+    if(s.player.dinerHired)return 'Diner fills cook position as questions grow over Route 63 lunches';
     if(s.rumors.heardByKit)return 'Diner seeks permanent cook after shift dispute';
     return 'Help wanted at the Diner after a cook walks out';
   }
   function serviceFits(s,room,minutes){
-    const {hour,minute}=clock(s);
-    return hour*60+minute+minutes<=hours[room][1]*60;
+    const now=(s.time+ticksPerDay/3)%ticksPerDay;
+    return isOpen(s,room)&&now+minutes*ticksPerMinute<=hours[room][1]*60*ticksPerMinute;
   }
   function newspaper(s,index){
     const p=s.player;
@@ -796,24 +1338,24 @@ const Town = (() => {
     if(index===0)return newspaperHeadline(s)+'.';
     if(index===1){
       if(p.evidence)return 'You already have records the paper can verify.';
-      if(friendship(s,source)<2)return 'Bea has worked with old print records. Get to know her before asking her to share them.';
-      if(p.intelligence<30)return 'Match Bea’s invoices to the public records. Study at Town Hall until you reach 30 intelligence.';
+      if(!willing(s,source)||friendship(s,source)<2)return 'Bea has worked with old print records. Get to know her before asking her to share them.';
+      if(skill(p,'intelligence')<30)return 'Match Bea’s invoices to the public records. Study at the Library until you reach 30 intelligence.';
       if(!serviceFits(s,10,45))return 'Come back when we have 45 minutes before closing.';
       if(!exert(p,6))return tired;
       advanceClock(s,45*ticksPerMinute);
       p.evidence=true;
-      p.paperLead=true;
+      p.paperLead=true;p.followCase=true;s.storyEvent=null;
       note(s,'You matched Bea’s invoices to contracts in the town records.');
-      return 'These invoices are for work that never happened. We can verify the story if a source will go on the record.';
+      return 'Bea’s invoices show the same 40 lunches billed three times. She’ll go on the record. Ask us to publish when you’re ready.';
     }
     if(index!==2)return 'You can read the paper or bring in a tip.';
     if(p.published)return 'We already ran the story. The next move is at Town Hall.';
     if(!p.evidence)return 'Bring records we can verify before we print an accusation.';
-    if(!p.hasWitness&&friendship(s,source)<2)return 'We need someone who knows how these contracts worked. Talk to Bea or bring a witness.';
-    p.published=true;
+    if(!p.hasWitness&&!s.rumors.confidence&&(!willing(s,source)||friendship(s,source)<2))return 'We need someone who knows how these contracts worked. Talk to Bea or bring a witness.';
+    p.published=true;p.followCase=true;s.storyEvent=null;
     p.hasWitness=true;
-    note(s,'The Local Newspaper published your findings. Its source will testify at Town Hall.');
-    return 'The story is out. Your source will testify when you bring the ledger to the council.';
+    note(s,'The Newspaper published your findings. Its source will testify at Town Hall.');
+    return 'The story is out. Your source will testify when you bring the evidence to the council.';
   }
   function laundry(s,index){
     const {price,minutes}=balance.laundry;
@@ -821,37 +1363,55 @@ const Town = (() => {
       const regular=laundryRegular(s);
       if(!regular)return 'Nobody else is waiting for a wash right now.';
       if(!serviceFits(s,11,15))return 'They’re closing up. Catch up another day.';
+      if(s.player.energy<2)return tired;
       if(!befriend(s,regular))return regular.name+': Let’s catch up another time.';
+      if(!exert(s.player,2))return tired;
       advanceClock(s,15*ticksPerMinute);
       return regular.name+': '+(gossip(s,regular)||'I’m usually here around this time. See you around.');
     }
     if(index!==0)return 'Pick an available service.';
     if(cleanClothes(s))return 'Your clothes are already fresh.';
     if(!serviceFits(s,11,minutes))return 'There isn’t enough time for a wash before closing.';
-    if(s.player.cash<price)return 'A wash costs $'+price+'.';
-    s.player.cash=roundMoney(s.player.cash-price);
+    const free=s.player.cash<price&&hygiene(s).clothes===2;
+    if(!free&&s.player.cash<price)return 'A wash costs $'+price+'.';
+    if(!free)s.player.cash=roundMoney(s.player.cash-price);
     advanceClock(s,minutes*ticksPerMinute);
-    s.player.cleanOutfit=outfitId(s.player);
+    s.player.washedAt=s.time;
+    s.player.cleanOutfit=outfitKey(s.player);
     s.player.cleanUntil=s.time+ticksPerDay;
-    return 'Clothes washed. You’ll look presentable for the next 24 hours.';
+    return (free?'Emergency wash covered. ':'')+'Clean for four days. Interview bonus for 24 hours.';
   }
   function laundryRegular(s){
     return s.people.find(person=>person.target===11&&distance(person,places[11])<24);
   }
   function useRoom(s,room,index){
+    const result=roomAction(s,room,index);
+    return s.player.ending==='energy'?'You died from exhaustion.':result;
+  }
+  function roomAction(s,room,index){
     const p=s.player;
+    if(p.ending||energyDepleted(p))return 'This run is over.';
+    if(p.jailed)return 'Serve your sentence first.';
+    if(room===station){
+      if(s.officer&&index===1){arrest(s);return 'You turned yourself in.';}
+      return 'Arrests: '+(p.arrests||0)+(s.officer?' · Wanted for fighting.':' · No active pursuit.');
+    }
+    const refusal=hygieneBlock(s,room,index);
+    if(refusal)return refusal;
     if(room===9)return bankTransaction(s,index);
     if(index===99)return resolveStoryEvent(s,room);
     if(room>=10&&!isOpen(s,room))return places[room].name+' is closed.';
     if(room===10)return newspaper(s,index);
     if(room===11)return laundry(s,index);
     if(room===12)return tempAgency(s,index);
+    if(room===13)return clothingStock[index]?buyOutfit(s,clothingStock[index]):'Choose an outfit.';
+    if(room===3&&!isOpen(s,3))return 'Market is closed.';
     if(room===0){
       if(index>=6&&index<6+dinerMeals.length)return dinerMeal(s,dinerMeals[index-6]);
       return index===3?careerShift(s,false):'Talk to the owner to apply.';
     }
     if(room===1){
-      if(index===0)return 'Recruiter: You spot an expense that doesn’t add up. What do you do?';
+      if(index===0)return 'Recruiter: Three invoices have the same delivery number. What do you do?';
       if(index===1||index===2)return corporateInterview(s,index-1);
       if(index===3)return careerShift(s,true);
       if(index===4){
@@ -860,33 +1420,46 @@ const Town = (() => {
       }
       if(index===5){
         if(p.rank<3)return 'Ledger access is restricted to management.';
-        p.evidence=true;return 'The ledger shows ghost contracts billed to the town. Take a copy to the Town Hall.';
+        p.evidence=true;p.ledgerRead=true;
+        return 'Route 63: 120 lunches paid for, 40 delivered. The other 80 are ghost contracts. Take a copy and a witness to Town Hall or give the records to the newspaper.';
       }
       if(index===6){
         if(p.rank!==3||p.shifts<2||!p.ordinance)return 'Work two manager shifts and get the Town Hall to pass the contracting ordinance.';
-        p.rank=4;p.shifts=0;return 'The board appoints you CEO to keep the company alive under the new rules.';
+        p.rank=4;p.shifts=0;p.followCase=false;return 'The board appoints you CEO to keep the company alive under the new rules.';
       }
       if(p.rank!==4||!p.ordinance)return 'Become CEO and secure the contracting ordinance first.';
-      p.victory=true;p.ending='ruler';return 'You cancel the ghost contracts and publish the company’s actual bids. Town Hall votes in public. The deals that shape Networth Ave now run through you.';
+      p.victory=true;p.ending='ruler';return 'You cancel the ghost contracts and publish the company’s actual bids. Town Hall votes in public. The deals that shape Main Street now run through you.';
     }
     if(room===6&&index===2){
+      if(p.rank===4)return 'You accepted the CEO role. Finish the reforms at The Corp.';
       if(!p.evidence||!p.ordinance)return 'Get the council to act on the evidence first.';
       p.ending='whistleblower';
-      return 'You put your name on the ledger and release it to the town.';
+      return 'You sign your testimony about the missing lunches and release it to the town.';
     }
-    if(room===6&&index===3){
-      if(!isOpen(s,6)||!serviceFits(s,6,balance.workshop.minutes))return 'The clerk needs an hour before closing.';
-      const charisma=p.charisma;
-      const result=train(s,'charisma',balance.workshop,'Charisma');
-      if(p.charisma===charisma)return result;
-      p.intelligence+=2;
-      return 'You practiced making a case at a public meeting. +2 charisma and +2 intelligence.';
+    if(room===14||room===15){
+      const library=room===14;
+      const activity=library?balance.study:[balance.workshop,balance.tuition][index];
+      if(!activity)return 'Choose a class or personal tuition.';
+      if(!serviceFits(s,room,activity.minutes))return 'You need an hour before closing.';
+      if(!library){
+        const before=p.charisma;
+        const result=train(s,'charisma',activity,'Charisma');
+        if(p.charisma===before)return result;
+        p.intelligence+=activity.intelligence;
+        return result+' Intelligence is now '+p.intelligence+'.';
+      }
+      const before=p.intelligence;
+      const result=train(s,'intelligence',activity,'Intelligence');
+      if(p.intelligence===before||p.contractRead)return result;
+      p.contractRead=true;
+      return result+' The Route 63 contract authorizes one delivery of 40 lunches. Bea printed the invoices. Check your rumor notebook.';
     }
-    if(room===6&&index===1)return train(s,'intelligence',balance.study,'Intelligence');
     if(room===6){
-      if(!p.evidence)return 'Bring evidence of the ghost contracts before asking for a vote.';
-      if(!p.hasWitness&&!s.people.some(a=>friendship(s,a)>=2))return 'Bring a resident who trusts you to testify publicly.';
-      p.ordinance=true;return 'The council outlaws ghost contracts and requires public bids. The Corp board needs new leadership.';
+      if(!p.evidence)return 'The ledger is The Corp’s expense book. As a manager, inspect it at The Corp, or verify the invoices at the Newspaper. Bring proof and a witness for a vote.';
+      if(p.ordinance)return 'The vote passed. Sign your testimony here or finish reforming The Corp from inside.';
+      if(!councilWitness(s))return 'Bring a resident who trusts you to testify publicly.';
+      p.ordinance=true;p.followCase=true;s.storyEvent=null;
+      return 'The council outlaws ghost contracts and requires public bids. Sign your testimony here to end your run, or pursue the CEO job through your career in the notebook.';
     }
     if(room===5)return leaseRoom(s,index);
     if(room===8){
@@ -894,6 +1467,7 @@ const Town = (() => {
       if(p.cash<12)return 'The checkup costs $12.';
       p.cash=roundMoney(p.cash-12);
       advanceClock(s,ticksPerMinute*balance.checkup.minutes);
+      if(p.ending)return 'You collapsed during the checkup.';
       p.health=Math.min(100,p.health+30);
       p.checkupAt=s.time;
       return 'Checkup complete. Health '+p.health+'%. Come back in 30 days.';
@@ -902,9 +1476,10 @@ const Town = (() => {
       if(index===0)return train(s,'charisma',balance.socialize,'Charisma');
       if(!exert(p,12))return tired;
       advanceClock(s,ticksPerMinute*balance.scuffle.minutes);
-      if(p.strength<40){
+      if(skill(p,'strength')<40){
         p.strength=Math.max(0,p.strength-8);
         p.health=Math.max(0,p.health-10);
+        survival(s);
         return 'You got injured in the scuffle. Strength fell by 8 and health by 10.';
       }
       p.fitness+=3;
@@ -913,8 +1488,7 @@ const Town = (() => {
     if(room===3&&index>=2){
       const item=marketStock[index-2];
       if(!item)return 'Choose an item from the shelf.';
-      const [category,id]=item;
-      return category==='food'?buyFood(s,id):buyOutfit(s,id);
+      return buyFood(s,item);
     }
     if(room===2){
       if(index===2){
@@ -923,7 +1497,7 @@ const Town = (() => {
       }
       return index===1?train(s,'fitness',balance.cardio,'Fitness'):train(s,'strength',balance.weights,'Strength');
     }
-    if(room===3&&index===1&&p.strength<40)return 'You need 40 strength to unload the delivery.';
+    if(room===3&&index===1&&skill(p,'strength')<40)return 'You need 40 strength to unload the delivery.';
     const task=room+':'+index;
     p.worked??={};
     if(p.worked[task]===s.issue)return 'You finished this work for now. Come back next period.';
@@ -940,6 +1514,6 @@ const Town = (() => {
     note(s,'You earned $'+pay+' at '+places[room].name+'.');
     return 'Work complete. +$'+money(pay);
   }
-  return {create,places,hours,cashLimit,isOpen,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,sleep,eat,step,choices,decide,note,useRoom,friendship,befriend,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,discussRumor,rumorNotebook,rumorContext,dinerReports,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,equip,foods,canEat,dinerMeals,marketStock,workEnergy};
+  return {create,station,punchCost,inReach,punch,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
 })();
 if(typeof module!=='undefined')module.exports=Town;

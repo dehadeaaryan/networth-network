@@ -1,6 +1,11 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const T=require('../game/town.js');
+function dressedTown(){
+  const s=T.create();
+  T.useRoom(s,13,T.clothingStock.indexOf('casual'));
+  return s;
+}
 function playUntilNextMorning(s){
   const opening=(Math.floor(s.time/T.ticksPerDay)+1)*T.ticksPerDay;
   while(s.time<opening)T.step(s);
@@ -19,8 +24,11 @@ test('plans cannot claim unseen jobs',()=>{
 test('the career requires interviews, evidence and a trusted witness',()=>{
   const s=T.create();T.step(s);
   const p=s.player;
+  function dinner(){
+    assert.match(T.useRoom(s,0,7),/Breakfast plate finished/);
+  }
   T.useRoom(s,0,3);assert.equal(p.rank,0);
-  T.useRoom(s,3,2);assert.equal(p.cash,61);assert.equal(p.baggy,true);
+  T.useRoom(s,13,0);assert.equal(p.cash,61);assert.equal(p.baggy,true);
   T.finishDinerInterview(s,false);
   assert.equal(T.finishDinerInterview(s,true),false);
   T.beg(s,s.people[0]);assert.equal(p.cash,61);
@@ -31,34 +39,36 @@ test('the career requires interviews, evidence and a trusted witness',()=>{
   T.useRoom(s,9,4);
   T.useRoom(s,0,3);T.useRoom(s,0,3);
   assert.equal(p.checking,135.20);
-  T.useRoom(s,6,1);T.useRoom(s,6,1);assert.equal(p.intelligence,24);
+  T.useRoom(s,14,0);T.useRoom(s,14,0);assert.equal(p.intelligence,24);
   T.useRoom(s,1,2);assert.equal(p.rank,1);
-  waitPeriod(s);T.useRoom(s,6,1);
-  T.sleep(s);T.useRoom(s,6,1);assert.equal(p.intelligence,32);
+  waitPeriod(s);T.useRoom(s,14,0);
+  dinner();T.sleep(s);T.useRoom(s,14,0);assert.equal(p.intelligence,32);
   T.useRoom(s,1,2);assert.equal(p.rank,2);
-  T.sleep(s);playUntilNextMorning(s);T.useRoom(s,1,3);
-  playUntilNextMorning(s);T.useRoom(s,1,3);T.useRoom(s,1,4);
+  dinner();T.sleep(s);playUntilNextMorning(s);T.useRoom(s,1,3);
+  dinner();playUntilNextMorning(s);T.useRoom(s,5,T.leaseActions.shower);T.useRoom(s,1,3);T.useRoom(s,1,4);
   assert.equal(p.rank,3);
   T.useRoom(s,1,5);T.useRoom(s,6,0);assert.equal(p.ordinance,false);
   const friend=s.people[2];
   assert.equal(T.gossip(s,friend),'');
   assert.equal(T.befriend(s,friend),true);assert.equal(T.befriend(s,friend),false);
-  T.sleep(s);playUntilNextMorning(s);T.useRoom(s,1,3);T.befriend(s,friend);assert.match(T.gossip(s,friend),/ledger/);
+  dinner();T.sleep(s);playUntilNextMorning(s);T.useRoom(s,11,0);T.useRoom(s,1,3);T.befriend(s,friend);assert.match(T.gossip(s,friend),/ledger/);
   T.useRoom(s,6,0);assert.equal(p.ordinance,true);
   T.useRoom(s,1,6);assert.equal(p.rank,3);
-  playUntilNextMorning(s);T.useRoom(s,1,3);T.useRoom(s,1,6);assert.equal(p.rank,4);
-  T.useRoom(s,1,7);assert.equal(p.victory,true);assert.equal(p.ending,'ruler');
+  dinner();playUntilNextMorning(s);T.useRoom(s,1,3);T.useRoom(s,1,6);assert.equal(p.rank,4);
+  T.useRoom(s,1,7);assert.ok(p.health>0);assert.equal(p.victory,true);assert.equal(p.ending,'ruler');
 });
 test('part-time work covers gradual strength training and unlocks deliveries',()=>{
-  const s=T.create();T.step(s);
+  const s=dressedTown();T.step(s);
   const p=s.player;
   T.useRoom(s,3,1);assert.equal(p.cash,69);
   T.useRoom(s,2,0);T.useRoom(s,2,0);assert.equal(p.strength,25);
   T.useRoom(s,3,0);waitPeriod(s);
   T.useRoom(s,2,0);T.useRoom(s,3,0);waitPeriod(s);
-  T.useRoom(s,2,0);waitPeriod(s);T.useRoom(s,2,0);
+  T.useRoom(s,2,0);waitPeriod(s);
+  T.useRoom(s,3,2);assert.equal(T.eat(s),true);
+  T.useRoom(s,2,0);
   assert.equal(p.strength,40);
-  T.sleep(s);playUntilNextMorning(s);T.useRoom(s,3,1);assert.equal(p.cash,108.15);
+  T.sleep(s);playUntilNextMorning(s);T.useRoom(s,3,1);assert.equal(p.cash,104.15);
 });
 test('a conversation pauses just the resident speaking',()=>{
   const s=T.create();
@@ -73,7 +83,7 @@ test('a conversation pauses just the resident speaking',()=>{
   assert.notEqual(speaker.x,speakerX);
 });
 test('friends have more patience and an idle resident leaves when done',()=>{
-  const s=T.create();T.step(s);
+  const s=dressedTown();T.step(s);
   const resident=s.people[0];
   assert.equal(T.conversationPatience(s,resident),2);
   T.befriend(s,resident);
@@ -85,9 +95,10 @@ test('friends have more patience and an idle resident leaves when done',()=>{
 
 test('sleep tiers recover to their caps and checkups prevent overdue health loss',()=>{
   const s=T.create();
+  s.player.foodReserve=T.ticksPerDay;
   const p=s.player;
   assert.equal(p.energy,50);assert.equal(p.health,80);
-  p.energy=0;
+  p.energy=1;
   assert.match(T.sleep(s),/cost 3 health/);
   assert.equal(p.energy,50);
   assert.equal(p.health,77);
@@ -97,7 +108,7 @@ test('sleep tiers recover to their caps and checkups prevent overdue health loss
   T.useRoom(s,5,T.leaseActions.sleep);assert.equal(p.energy,70);assert.equal(p.health,77);assert.equal(p.checking,105);
   T.useRoom(s,5,2);assert.equal(p.lease.room,0);assert.equal(p.checking,105);
   T.useRoom(s,5,T.leaseActions.cancel);assert.equal(p.lease,null);assert.equal(p.checking,988.94);
-  s.time=T.ticksPerMonth-1;T.step(s);assert.equal(p.health,75);
+  s.time=T.ticksPerMonth-1;p.lastMeal=s.time;T.step(s);assert.equal(p.health,75);
   p.cash=12;T.useRoom(s,8,0);assert.equal(p.health,100);assert.equal(p.cash,0);
 });
 test('doors have narrow triggers and players can walk beyond the central block',()=>{
@@ -110,7 +121,7 @@ test('doors have narrow triggers and players can walk beyond the central block',
 });
 
 test('the clock advances five game minutes per real minute between shifts',()=>{
-  const s=T.create();
+  const s=dressedTown();
   for(let i=0;i<239;i++)T.step(s);
   assert.equal(T.clock(s).minute,0);
   T.step(s);assert.deepEqual(T.clock(s),{day:1,hour:8,minute:1});
@@ -124,14 +135,14 @@ test('the clock advances five game minutes per real minute between shifts',()=>{
 test('skill training continues above 100 points',()=>{
   const s=T.create();T.step(s);
   s.player.intelligence=100;
-  T.useRoom(s,6,1);
+  T.useRoom(s,14,0);
   assert.equal(s.player.intelligence,104);
   s.player.strength=99;
   T.useRoom(s,2,0);
   assert.equal(s.player.strength,104);
 });
 test('a narrator event must match the current milestone and can only pay out once',()=>{
-  const s=T.create();T.step(s);
+  const s=dressedTown();T.step(s);
   assert.equal(T.setStoryEvent(s,'market_favor'),false);
   T.finishDinerInterview(s,true);
   T.useRoom(s,9,4);
@@ -145,22 +156,22 @@ test('a narrator event must match the current milestone and can only pay out onc
   assert.equal(T.setStoryEvent(s,'extra_shift'),false);
 });
 test('activities advance by their listed duration only on success',()=>{
-  const s=T.create();T.step(s);
-  T.useRoom(s,6,1);
+  const s=dressedTown();T.step(s);
+  T.useRoom(s,14,0);
   assert.deepEqual(T.clock(s),{day:1,hour:9,minute:0});
   const afterStudy=s.time;
-  T.useRoom(s,6,1);
+  T.useRoom(s,14,0);
   assert.equal(s.time,afterStudy);
   T.useRoom(s,2,0);T.useRoom(s,2,1);T.useRoom(s,3,0);
   assert.deepEqual(T.clock(s),{day:1,hour:11,minute:15});
-  s.player.energy=0;
+  s.player.energy=1;
   const beforeFailure=s.time;
   T.useRoom(s,7,0);
   assert.equal(s.time,beforeFailure);
 });
 
 test('diner pays California minimum wage and allows an evening shift through 11 PM',()=>{
-  const s=T.create();
+  const s=dressedTown();
   const p=s.player;
   T.finishDinerInterview(s,true);
   T.useRoom(s,9,4);
@@ -174,7 +185,7 @@ test('diner pays California minimum wage and allows an evening shift through 11 
   assert.deepEqual(T.clock(s),{day:2,hour:8,minute:0});
 });
 test('daytime work rejects starts before 8 AM and shifts ending after 5 PM',()=>{
-  const s=T.create();
+  const s=dressedTown();
   s.player.rank=2;
   s.time=T.ticksPerDay*4/24;
   const cash=s.player.cash;
@@ -191,7 +202,7 @@ test('daytime work rejects starts before 8 AM and shifts ending after 5 PM',()=>
   assert.equal(s.player.checking,cash+141-150);
 });
 test('bank transactions preserve net worth and holdings change value by day',()=>{
-  const s=T.create();T.step(s);
+  const s=dressedTown();T.step(s);
   const p=s.player;
   T.useRoom(s,9,2);assert.equal(p.fundShares,0);
   T.finishDinerInterview(s,true);
@@ -201,11 +212,12 @@ test('bank transactions preserve net worth and holdings change value by day',()=
   assert.equal(T.bankStatement(s).netWorth,136.6);
   assert.equal(p.savings,25);
   playUntilNextMorning(s);
-  assert.equal(T.bankStatement(s).price,26.5);
+  const sale=T.bankStatement(s).price;
+  assert.ok(sale>0);
   assert.equal(p.savings,25.03);
   T.useRoom(s,9,1);T.useRoom(s,9,3);
   assert.equal(p.cash,69);
-  assert.equal(p.checking,69.13);
+  assert.equal(p.checking,Number((42.63+sale).toFixed(2)));
   assert.equal(p.fundShares,0);
 });
 
@@ -233,7 +245,7 @@ test('withdrawals respect the wallet cap and leases expire after 30 days',()=>{
   T.useRoom(s,5,2);
   assert.equal(p.cash,0);
   assert.equal(p.checking,25);
-  s.time=p.lease.until-1;
+  s.time=p.lease.until-1;p.lastMeal=s.time;
   T.step(s);
   assert.equal(p.lease,null);
 });
@@ -263,6 +275,7 @@ test('the penthouse requires funds but has no career restriction',()=>{
 });
 test('an overnight alarm shortens sleep and reduces energy recovery',()=>{
   const s=T.create();
+  s.player.foodReserve=T.ticksPerDay;
   s.time=T.ticksPerDay*15/24;
   s.player.energy=10;
   s.player.alarm=180;
@@ -273,7 +286,7 @@ test('an overnight alarm shortens sleep and reduces energy recovery',()=>{
 });
 
 test('Rosa’s offline interview leads through hiring to the bank objective',()=>{
-  const s=T.create();T.step(s);
+  const s=dressedTown();T.step(s);
   assert.equal(T.objective(s).room,0);
   assert.equal(T.localInterview(s,[0,1,0]),false);
   assert.equal(T.localInterview(s,[1,0,2]),false);
@@ -284,7 +297,7 @@ test('Rosa’s offline interview leads through hiring to the bank objective',()=
   assert.equal(T.objective(s).room,0);
 });
 test('going public is an alternate ending after a successful council vote',()=>{
-  const s=T.create();
+  const s=dressedTown();
   s.player.rank=3;
   assert.match(T.useRoom(s,6,2),/council/);
   s.player.evidence=true;s.player.hasWitness=true;
@@ -295,7 +308,7 @@ test('going public is an alternate ending after a successful council vote',()=>{
 });
 
 test('Rosa records a kept promise or sends Kit when the player misses it',()=>{
-  const s=T.create();T.finishDinerInterview(s,true);T.useRoom(s,9,4);
+  const s=dressedTown();T.finishDinerInterview(s,true);T.useRoom(s,9,4);
   assert.equal(T.reserveOpening(s),true);
   assert.equal(T.reserveOpening(s),false);
   s.time=s.player.shiftPromise.start;
@@ -320,7 +333,7 @@ test('a friend’s reference replaces one required diner shift at The Corp',()=>
 });
 
 test('the notebook keeps conflicting diner accounts and Kit can vouch for discretion',()=>{
-  const s=T.create();
+  const s=dressedTown();
   const [june,kit,,,,nell]=s.people;
   T.step(s);
   assert.ok(T.streetResidents(s).includes(nell),'Nell is available on the first morning');
@@ -337,7 +350,7 @@ test('the notebook keeps conflicting diner accounts and Kit can vouch for discre
 });
 
 test('gossip gets back to Kit through the resident you told and costs their reference',()=>{
-  const s=T.create();
+  const s=dressedTown();
   const [june,kit,,,,nell]=s.people;
   T.step(s);
   s.player.friends={[kit.id]:{level:2}};
@@ -354,10 +367,10 @@ test('gossip gets back to Kit through the resident you told and costs their refe
 });
 
 test('temp bookings expire when another activity runs past the deadline',()=>{
-  const s=T.create();
+  const s=dressedTown();
   assert.match(T.useRoom(s,12,0),/start it here by 9:30 AM/i);
   assert.match(T.useRoom(s,12,0),/already have a booking/);
-  T.useRoom(s,6,1);
+  T.useRoom(s,14,0);
   T.useRoom(s,11,0);
   assert.equal(s.player.tempBooking.status,'missed');
   assert.match(T.useRoom(s,12,0),/tomorrow/);
@@ -365,7 +378,7 @@ test('temp bookings expire when another activity runs past the deadline',()=>{
 });
 
 test('two paid temp gigs and a fresh outfit qualify for a Corp interview without diner work',()=>{
-  const s=T.create();
+  const s=dressedTown();
   assert.match(T.useRoom(s,12,0),/held a sorting job/);
   assert.match(T.useRoom(s,12,2),/offer the work/);
   T.useRoom(s,12,0);
@@ -387,7 +400,7 @@ test('two paid temp gigs and a fresh outfit qualify for a Corp interview without
 });
 
 test('the paper verifies a trusted source and opens the council route without a promotion',()=>{
-  const s=T.create();
+  const s=dressedTown();
   const minute=T.ticksPerDay/1440;
   s.time=60*minute;
   assert.match(T.useRoom(s,10,1),/Get to know/);
@@ -407,8 +420,8 @@ test('the paper verifies a trusted source and opens the council route without a 
 });
 
 test('the new storefronts route to their doors and are closed outside posted hours',()=>{
-  const s=T.create();
-  const facades=[[450,-112],[-190,329],[945,330]];
+  const s=dressedTown();
+  const facades=[[450,-112],[-190,329],[945,330],[279,-134]];
   facades.forEach(([x,y],index)=>{
     const id=index+10;
     const route=T.destination(s.player,{x,y});
@@ -416,7 +429,7 @@ test('the new storefronts route to their doors and are closed outside posted hou
     assert.equal(T.doorAt(route.at(-1)),id);
   });
   s.time=14*T.ticksPerDay/24;
-  for(const id of [10,11,12])assert.match(T.useRoom(s,id,0),/closed/);
+  for(const id of [10,11,12,13])assert.match(T.useRoom(s,id,0),/closed/);
 });
 
 test('debug walking speed boosts routed movement while preserving wall collisions',()=>{
@@ -464,9 +477,9 @@ test('unnamed buildings have solid walls and inert doors, and street routes go a
 
 test('market food stacks independently and restores only its listed stats',()=>{
   const s=T.create();
-  T.useRoom(s,3,6);
-  T.useRoom(s,3,6);
-  T.useRoom(s,3,8);
+  T.useRoom(s,3,3);
+  T.useRoom(s,3,3);
+  T.useRoom(s,3,5);
   assert.deepEqual(s.player.bag,{snacks:0,fruit:2,sandwich:1});
   assert.equal(s.player.cash,50);
   assert.equal(T.eat(s,'fruit'),true);
@@ -483,13 +496,13 @@ test('market food stacks independently and restores only its listed stats',()=>{
 
 test('outfits can be swapped without repurchasing and only the equipped jacket saves work energy',()=>{
   const s=T.create();
-  T.useRoom(s,3,4);
+  T.useRoom(s,13,1);
   assert.equal(s.player.cash,51);
   assert.equal(T.workEnergy(s,12,1,T.balance.temp.energy),11);
   T.useRoom(s,12,0);
   T.useRoom(s,12,1);
   assert.equal(s.player.energy,39);
-  T.useRoom(s,3,5);
+  T.useRoom(s,13,2);
   assert.equal(T.outfitId(s.player),'blazer');
   assert.equal(T.workEnergy(s,12,1,T.balance.temp.energy),14);
   assert.equal(T.conversationPatience(s,s.people[0]),4);
@@ -509,4 +522,699 @@ test('diner meals charge cash, advance time and cannot finish after closing',()=
   s.time=T.ticksPerDay*14.75/24;
   assert.match(T.useRoom(s,0,7),/before closing/);
   assert.equal(s.player.cash,62);
+});
+
+test('June’s order waits for reopening when 45 minutes no longer fit',()=>{
+  const s=dressedTown();
+  s.storyEvent='market_favor';
+  const minute=T.ticksPerDay/1440;
+  s.time=(13*60+15)*minute;
+  assert.equal(T.storyWait(s),'');
+  s.time+=minute;
+  assert.match(T.storyWait(s),/tomorrow at 8 AM/);
+  s.time=(14*60+19)*minute;
+  assert.equal(T.storyWait(s),'Market is closed. Opens tomorrow at 8 AM.');
+  assert.equal(T.useRoom(s,3,99),T.storyWait(s));
+  assert.equal(s.storyEvent,'market_favor');
+  s.time=T.ticksPerDay;
+  assert.equal(T.storyWait(s),'');
+  T.useRoom(s,3,99);
+  assert.equal(s.storyEvent,null);
+});
+
+test('Market accepts evening work finishing at 10 PM',()=>{
+  const s=dressedTown();
+  s.time=13*T.ticksPerDay/24;
+  assert.equal(T.isOpen(s,3),true);
+  T.useRoom(s,3,0);
+  assert.equal(T.clock(s).hour,22);
+  assert.equal(T.isOpen(s,3),false);
+  const late=dressedTown();
+  late.time=13.5*T.ticksPerDay/24;
+  assert.match(T.useRoom(late,3,0),/10 PM/);
+});
+
+test('one rest after two diner shifts reaches opening with one exposure charge',()=>{
+  const s=dressedTown();
+  T.finishDinerInterview(s,true);
+  T.useRoom(s,9,4);
+  T.useRoom(s,0,3);
+  T.useRoom(s,0,3);
+  assert.equal(T.clock(s).hour,16);
+  T.useRoom(s,3,5);assert.equal(T.eat(s,'sandwich'),true);
+  T.sleep(s);
+  assert.deepEqual(T.clock(s),{day:2,hour:8,minute:0});
+  assert.equal(s.player.health,82);
+  assert.equal(s.player.energy,50);
+  assert.match(T.useRoom(s,0,3),/Shift complete/);
+});
+
+test('drinks and meals share 30 energy until a substantial rest',()=>{
+  const s=T.create(),p=s.player;
+  p.energy=1;
+  p.bag.drink=3;
+  T.eat(s,'drink');
+  T.eat(s,'drink');
+  assert.equal(p.energy,31);
+  assert.equal(T.eat(s,'drink'),false);
+  assert.equal(p.bag.drink,1);
+  T.useRoom(s,0,6);
+  assert.equal(p.energy,31);
+  assert.equal(p.health,90);
+  p.alarm=9*60;
+  T.sleep(s);
+  assert.equal(p.foodEnergy,30);
+  p.alarm=null;
+  T.sleep(s);
+  assert.equal(p.foodEnergy,0);
+  assert.equal(T.awakeHours(s),0);
+  assert.equal(T.eat(s,'drink'),true);
+});
+
+test('sleep loss hits at 48 hours and repeats six hours later',()=>{
+  const s=T.create(),p=s.player;
+  p.awakeTicks=2*T.ticksPerDay-1;
+  T.step(s);
+  assert.equal(p.health,75);
+  T.step(s);
+  assert.equal(p.health,75);
+  p.awakeTicks=2.25*T.ticksPerDay-1;
+  T.step(s);
+  assert.equal(p.health,70);
+  p.energy=80;
+  T.sleep(s);
+  assert.equal(p.energy,80);
+  assert.equal(T.awakeHours(s),0);
+});
+
+test('Market shelf sells only food and the Clothes Shop only outfits',()=>{
+  const s=T.create();
+  assert.ok(T.marketStock.length>=8);
+  T.marketStock.forEach((id,i)=>{
+    T.useRoom(s,3,i+2);
+    assert.equal(s.player.bag[id],1);
+    assert.equal(T.outfitId(s.player),'none');
+  });
+  const bag={...s.player.bag};
+  s.player.cash=200;
+  assert.ok(T.clothingStock.length>=8);
+  T.clothingStock.forEach((id,i)=>{
+    T.useRoom(s,13,i);
+    assert.ok(T.wearing(s.player,id));
+    assert.deepEqual(s.player.bag,bag);
+  });
+  assert.equal(s.player.cash,200-T.clothingStock.reduce((sum,id)=>sum+T.outfits[id].price,0));
+});
+
+test('Library is free, School adds charisma and Town Hall handles evidence',()=>{
+  const s=dressedTown();
+  Object.assign(s.player,{rank:1,shifts:2,accountOpen:true});
+  assert.equal(T.objective(s).room,14);
+  assert.match(T.useRoom(s,6,0),/expense book/);
+  assert.equal(s.player.intelligence,20);
+  T.useRoom(s,14,0);
+  assert.equal(s.player.intelligence,24);
+  assert.equal(s.player.charisma,20);
+  T.useRoom(s,15,0);
+  assert.equal(s.player.charisma,24);
+  assert.equal(s.player.intelligence,29);
+  assert.equal(s.player.cash,59);
+  s.time=T.ticksPerDay*11/24;
+  assert.match(T.useRoom(s,15,0),/closed/);
+});
+
+test('body odor escalates after two days and blocks work and socializing after three',()=>{
+  const s=dressedTown(),p=s.player;
+  T.finishDinerInterview(s,true);
+  T.useRoom(s,9,4);
+  s.time=2*T.ticksPerDay-1;
+  assert.equal(T.hygiene(s).level,0);
+  s.time++;
+  assert.equal(T.hygiene(s).level,1);
+  s.time=3*T.ticksPerDay;
+  p.lastMeal=s.time;
+  assert.equal(T.objective(s).room,5);
+  for(const [room,action] of [[0,3],[1,3],[3,0],[12,0],[11,1],[15,0]]){
+    assert.match(T.useRoom(s,room,action),/shower at Apartments/);
+  }
+  assert.equal(T.befriend(s,s.people[0]),false);
+  assert.equal(p.shifts,0);
+  p.cash=0;
+  T.useRoom(s,5,T.leaseActions.shower);
+  assert.equal(T.hygiene(s).level,0);
+  assert.equal(T.befriend(s,s.people[0]),true);
+  assert.match(T.useRoom(s,0,3),/Shift complete/);
+});
+
+test('rent covers daily showers but laundry still becomes mandatory',()=>{
+  const s=dressedTown(),p=s.player;
+  T.useRoom(s,9,4);
+  p.checking=1000;
+  T.useRoom(s,5,0);
+  for(let day=1;day<=5;day++){
+    s.time=day*T.ticksPerDay-T.ticksPerDay/3-1;
+    p.lastMeal=s.time;
+    T.step(s);
+    assert.equal(T.hygiene(s).body,0);
+    s.time=day*T.ticksPerDay;
+    assert.equal(T.hygiene(s).clothes,day<4?0:day-3);
+  }
+  assert.equal(T.objective(s).room,11);
+  assert.match(T.useRoom(s,1,2),/wash your clothes/);
+  T.useRoom(s,5,T.leaseActions.shower);
+  assert.equal(T.hygiene(s).level,2);
+  p.cash=0;
+  assert.match(T.useRoom(s,11,0),/Emergency wash/);
+  assert.equal(T.hygiene(s).level,0);
+  assert.equal(p.cash,0);
+});
+
+test('food is separate from energy and sleep, and sports drinks do not feed you',()=>{
+  const s=T.create(),p=s.player;
+  s.player.foodReserve=T.ticksPerDay;
+  s.time=T.ticksPerDay-1;
+  T.step(s);
+  assert.equal(p.health,70);
+  p.bag.drink=1;
+  T.eat(s,'drink');
+  assert.ok(T.hoursSinceFood(s)>=24);
+  p.energy=100;p.foodEnergy=30;p.health=100;p.bag.snacks=1;
+  assert.equal(T.eat(s),true);
+  assert.equal(T.hoursSinceFood(s),0);
+  assert.equal(p.foodEnergy,30);
+  p.energy=1;
+  T.sleep(s);
+  assert.equal(T.hoursSinceFood(s),8);
+});
+
+test('sleeping through hunger charges each missed interval and can end the run',()=>{
+  const s=T.create();
+  s.player.foodReserve=T.ticksPerDay;
+  s.time=T.ticksPerDay*23/24;
+  s.player.energy=1;
+  T.sleep(s);
+  assert.equal(s.player.health,57);
+  s.player.health=5;
+  s.time=T.ticksPerDay*1.5-1;
+  T.step(s);
+  assert.equal(s.player.health,0);
+  assert.equal(s.player.ending,'health');
+});
+
+test('healing cannot bypass the limits on food and sleep',()=>{
+  for(const ending of ['starvation','exhaustion']){
+    const s=T.create();
+    if(ending==='starvation')s.time=3*T.ticksPerDay-1;
+    else s.player.awakeTicks=4*T.ticksPerDay-1;
+    T.step(s);
+    assert.equal(s.player.ending,ending);
+    assert.equal(s.player.health,0);
+  }
+});
+
+test('energy tiers share the same critical threshold for walking and routes',()=>{
+  for(const [energy,tier] of [[61,'fresh'],[60,'steady'],[30,'steady'],[29,'tired'],[10,'tired'],[9,'exhausted']]){
+    assert.equal(T.energyLevel(energy),tier);
+    const s=T.create(),p=s.player;
+    p.energy=energy;
+    const start=p.x;
+    T.walk(s,{x:420,y:p.y},4);
+    assert.equal(p.x-start,energy<10?1:4);
+    p.target={x:420,y:p.y};
+    const before=p.x;
+    T.step(s);
+    assert.ok(Math.abs(p.x-before-(energy<10?.7:2.8))<1e-6);
+  }
+  const s=T.create(),p=s.player;
+  p.energy=1;p.speedMultiplier=4;
+  const start=p.x;
+  T.walk(s,{x:420,y:p.y},12);
+  assert.equal(p.x-start,12);
+});
+
+test('the notebook follows Route 63 from Rosa to the newspaper without a corporate job',()=>{
+  const s=dressedTown(),p=s.player;
+  T.step(s);
+  p.followCase=true;
+  assert.equal(T.objective(s).room,0);
+  assert.match(T.discussRumor(s,{id:-1},'rosa'),/120 lunches/);
+  assert.equal(T.objective(s).room,14);
+  for(let i=0;i<3;i++){T.useRoom(s,14,0);waitPeriod(s);}
+  assert.match(T.caseNotes(s).join(' '),/40 lunches/);
+  assert.match(T.objective(s).text,/Bea/);
+  const bea=s.people.find(a=>a.name==='Bea');
+  T.befriend(s,bea);waitPeriod(s);T.befriend(s,bea);
+  assert.equal(T.objective(s).room,10);
+  assert.match(T.useRoom(s,10,1),/three times/);
+  assert.equal(T.storyStage(s),null);
+  T.useRoom(s,10,2);
+  assert.equal(T.objective(s).room,6);
+  T.useRoom(s,6,0);
+  assert.match(T.objective(s).text,/testimony/);
+  p.followCase=false;
+  assert.equal(T.objective(s).room,0);
+  p.followCase=true;
+  T.useRoom(s,6,2);
+  assert.equal(p.ending,'whistleblower');
+  assert.equal(p.rank,0);
+  assert.equal(T.caseNotes(s).length,4);
+});
+
+test('hiring closes the job ad, first shift gives a clue and a career change releases the promise',()=>{
+  const s=dressedTown(),p=s.player;
+  T.step(s);
+  assert.match(T.newspaperHeadline(s),/Help wanted/);
+  T.finishDinerInterview(s,true);
+  assert.doesNotMatch(T.newspaperHeadline(s),/Help wanted/);
+  T.useRoom(s,9,4);
+  assert.match(T.useRoom(s,0,3),/receipt for 40/);
+  assert.match(T.caseNotes(s)[0],/Diner receipt/);
+  assert.equal(T.reserveOpening(s),true);
+  T.useRoom(s,13,0);
+  Object.assign(p,{intelligence:30,shifts:2});
+  T.useRoom(s,1,2);
+  assert.equal(p.shiftPromise.status,'released');
+  assert.equal(p.rank,2);
+});
+
+test('Kit’s discretion matters at the hearing and a broken trust cannot count as a witness',()=>{
+  const s=dressedTown(),p=s.player;
+  T.step(s);
+  p.rank=3;
+  T.useRoom(s,1,5);
+  assert.match(T.caseNotes(s)[0],/120 lunches/);
+  p.friends={1:{level:2}};
+  s.rumors.heardByKit=true;
+  assert.match(T.useRoom(s,6,0),/trusts you/);
+  s.rumors.heardByKit=false;
+  p.friends={};
+  T.discussRumor(s,s.people[1],'kit');
+  T.discussRumor(s,s.people[1],'reference');
+  assert.equal(T.objective(s).room,6);
+  assert.match(T.useRoom(s,6,0),/outlaws/);
+  p.shifts=2;
+  T.useRoom(s,1,6);
+  assert.equal(p.rank,4);
+  assert.equal(T.objective(s).room,1);
+  assert.match(T.useRoom(s,6,2),/CEO/);
+  T.useRoom(s,1,7);
+  assert.equal(p.ending,'ruler');
+});
+
+test('closed doors distinguish this morning from tomorrow and waiting is not sleep',()=>{
+  const s=T.create();
+  const hour=T.ticksPerDay/24;
+  assert.equal(T.openingWait(s,3),null);
+  assert.equal(T.waitForOpening(s,3),false);
+  assert.deepEqual(T.openingWait(s,6),{ticks:hour,tomorrow:false});
+  s.time=14*hour;
+  assert.deepEqual(T.openingWait(s,3),{ticks:10*hour,tomorrow:true});
+  assert.equal(T.waitForOpening(s,3),true);
+  assert.deepEqual(T.clock(s),{day:2,hour:8,minute:0});
+  assert.equal(T.awakeHours(s),10);
+  assert.equal(s.player.health,60);
+  assert.equal(T.isOpen(s,3),true);
+});
+
+test('casual greetings stay short while actual questions reach the conversation',()=>{
+  const bea=T.create().people[2];
+  for(const greeting of ['hii','Heyyy Bea!!','hi 👋','Hello, Bea','yo']){
+    assert.equal(T.streetGreeting(bea,greeting),'Hey!');
+  }
+  assert.equal(T.streetGreeting(bea,'hii',true),'Oh hey!');
+  for(const message of ['hi Bea, what happened?','hey, where’s the market?','hi 123','did you say hi?']){
+    assert.equal(T.streetGreeting(bea,message),'');
+  }
+});
+
+test('idle time costs no energy and walking costs one point per 900 units at starting fitness',()=>{
+  const s=T.create(),p=s.player;
+  for(let i=0;i<1200;i++)T.step(s);
+  assert.equal(p.energy,50);
+  const destination={x:1277,y:p.y};
+  for(let i=0;i<299;i++)T.walk(s,destination,3);
+  assert.equal(p.energy,50);
+  T.walk(s,destination,3);
+  assert.equal(p.energy,49);
+  assert.equal(p.steps,0);
+  p.target={x:377,y:p.y};
+  for(let i=0;i<330&&p.target;i++)T.step(s);
+  assert.equal(p.target,null);
+  assert.equal(p.energy,48);
+  p.fitness=40;
+  for(let i=0;i<300;i++)T.walk(s,destination,3);
+  assert.equal(p.energy,48);
+});
+
+test('the last walking point is fatal and clears manual and automatic movement',()=>{
+  for(const routed of [true,false]){
+    const s=T.create(),p=s.player;
+    Object.assign(p,{energy:1,steps:899.9,walking:!routed,target:{x:410,y:245},route:[{x:430,y:245}]});
+    if(routed)T.step(s);
+    else T.walk(s,p.target,3);
+    assert.equal(p.energy,0);
+    assert.equal(p.health,0);
+    assert.equal(p.ending,'energy');
+    assert.equal(p.target,null);
+    assert.equal(p.walking,false);
+    assert.deepEqual(p.route,[]);
+    p.bag.snacks=1;
+    assert.equal(T.eat(s),false);
+    assert.match(T.sleep(s),/over/);
+  }
+});
+
+test('spending the last point ends work or study without granting rewards',()=>{
+  for(const [room,index,cost] of [[0,3,15],[3,0,9],[2,0,8],[14,0,6]]){
+    const s=dressedTown(),p=s.player;
+    Object.assign(p,{rank:1,accountOpen:true,energy:cost});
+    assert.match(T.useRoom(s,room,index),/died/);
+    assert.equal(p.ending,'energy');
+    assert.equal(p.energy,0);
+    assert.equal(p.shifts,0);
+    assert.equal(p.checking,0);
+    assert.equal(p.cash,69);
+    assert.equal(p.intelligence,20);
+    assert.equal(p.strength,20);
+    assert.equal(s.time,0);
+  }
+});
+
+test('one point left is survivable, and insufficient energy still refuses an activity',()=>{
+  const s=T.create();
+  s.player.energy=7;
+  T.useRoom(s,14,0);
+  assert.equal(s.player.energy,1);
+  assert.match(T.useRoom(s,2,0),/Too tired/);
+  assert.equal(s.player.ending,undefined);
+  T.sleep(s);
+  assert.equal(s.player.energy,50);
+});
+
+test('Food starts at 65%, falls during work and sleep, then charges hunger at empty',()=>{
+  const s=dressedTown(),p=s.player;
+  assert.equal(T.foodPercent(s),65);
+  assert.equal(T.foodMinutes(s),936);
+  T.finishDinerInterview(s,true);
+  T.useRoom(s,9,4);
+  T.useRoom(s,0,3);
+  assert.equal(T.foodMinutes(s),696);
+  T.sleep(s);
+  assert.equal(T.foodMinutes(s),216);
+  const before=p.health;
+  s.time=p.foodReserve-1;
+  assert.ok(T.foodPercent(s)>0);
+  T.step(s);
+  assert.equal(T.foodPercent(s),0);
+  assert.equal(p.health,before-10);
+  T.step(s);
+  assert.equal(p.health,before-10);
+});
+
+test('food refills stack accurately, cap at full and ignore sports drinks',()=>{
+  const s=T.create(),p=s.player;
+  p.bag={fruit:1,drink:1,sandwich:2,snacks:1};
+  s.time=p.foodReserve;
+  for(const [id,expected] of [['fruit',20],['drink',20],['snacks',45],['sandwich',95],['sandwich',100]]){
+    assert.ok(T.eat(s,id));
+    assert.equal(T.foodPercent(s),expected);
+  }
+  assert.equal(p.foodEnergy,30);
+  assert.equal(T.foodMinutes(s),1440);
+});
+
+test('hunger slows both walking modes without stacking with exhaustion or boosted speed',()=>{
+  for(const [food,speed] of [[65,1],[30,1],[15,.8],[0,.6]]){
+    const s=T.create(),p=s.player;
+    p.foodReserve=T.ticksPerDay*food/100;
+    assert.equal(T.walkingFactor(s),speed);
+    const start=p.x;
+    T.walk(s,{x:415,y:p.y},3);
+    assert.ok(Math.abs(p.x-start-3*speed)<1e-6);
+    const before=p.x;
+    p.target={x:415,y:p.y};
+    T.step(s,null,false);
+    assert.ok(Math.abs(p.x-before-2.8*speed)<1e-6);
+    p.energy=9;
+    assert.equal(T.walkingFactor(s),.25);
+    p.speedMultiplier=2;
+    assert.equal(T.walkingFactor(s),1);
+  }
+});
+
+test('a new arrival needs clothes for conversation and can dress with an empty wallet',()=>{
+  const s=T.create(),p=s.player;
+  p.cash=0;
+  assert.equal(T.objective(s).room,13);
+  assert.equal(T.befriend(s,s.people[0]),false);
+  assert.equal(T.finishDinerInterview(s,true),false);
+  assert.match(T.useRoom(s,3,0),/Clothes Shop/);
+  assert.equal(T.equip(s,'casual'),false);
+  T.useRoom(s,13,T.clothingStock.indexOf('casual'));
+  assert.equal(p.cash,0);
+  assert.equal(T.befriend(s,s.people[0]),true);
+  assert.equal(T.finishDinerInterview(s,true),true);
+});
+
+test('tops and bottoms combine without changing earned skills or stacking the same slot',()=>{
+  const s=T.create(),p=s.player;
+  p.charisma=35;
+  p.strength=30;
+  T.useRoom(s,13,0);
+  assert.equal(T.skill(p,'charisma'),40);
+  assert.equal(T.conversationPatience(s,s.people[0]),4);
+  T.useRoom(s,13,T.clothingStock.indexOf('vest'));
+  assert.equal(T.skill(p,'charisma'),40);
+  assert.equal(T.skill(p,'strength'),40);
+  const cash=p.cash;
+  T.useRoom(s,3,1);
+  assert.ok(p.cash>cash);
+  T.useRoom(s,13,T.clothingStock.indexOf('skirt'));
+  assert.equal(T.skill(p,'charisma'),41);
+  assert.equal(T.skill(p,'strength'),40);
+  T.equip(s,'casual');
+  assert.equal(T.bottomId(p),'skirt');
+  assert.equal(T.skill(p,'strength'),30);
+  assert.equal(p.charisma,35);
+});
+
+test('each storefront can be reached on foot from every other entrance',()=>{
+  for(const from of T.entrances){
+    for(const to of T.entrances){
+      const s=T.create();
+      Object.assign(s.player,from.door);
+      const route=T.destination(s.player,to.door);
+      for(const point of route){
+        let remaining=1500;
+        while(!T.walk(s,point,2.8)&&--remaining){}
+        assert.ok(remaining>0);
+      }
+      assert.equal(T.doorAt(s.player),to.room,from.room+' to '+to.room);
+    }
+  }
+});
+
+test('street props are reachable, seating gives limited rest, and apples regrow daily',()=>{
+  for(const item of T.streetItems){
+    const s=T.create(),p=s.player;
+    assert.equal(T.streetItemAt(item),item);
+    for(const target of T.destination(p,item)){
+      let steps=1000;
+      while(!T.walk(s,target,3)&&--steps){}
+      assert.ok(steps);
+    }
+    assert.equal(T.nearbyItem(p),item);
+    const line=T.useStreetItem(s,item);
+    if(item.kind==='bench'){
+      assert.ok(p.seated);
+      const before=p.energy;
+      for(let i=0;i<1500;i++)T.step(s);
+      assert.equal(p.energy,before+5);
+      T.walk(s,{x:p.x+1,y:p.y},1);
+      assert.equal(p.seated,false);
+    }
+    if(item.kind==='apple'){
+      T.useStreetItem(s,item);
+      assert.equal(p.bag.apple,1);
+      s.time+=T.ticksPerDay;
+      T.useStreetItem(s,item);
+      assert.equal(p.bag.apple,2);
+    }
+    if(item.kind==='paper')assert.ok(line.includes(T.newspaperHeadline(s)));
+  }
+});
+
+test('walk-in showers charge cash only when the player can shower',()=>{
+  const s=T.create();
+  s.player.cash=2;
+  assert.match(T.useRoom(s,5,T.leaseActions.shower),/costs/);
+  assert.equal(s.time,0);
+  s.player.cash=4;
+  T.useRoom(s,5,T.leaseActions.shower);
+  assert.equal(s.player.cash,1);
+  assert.equal(T.clock(s).minute,15);
+});
+
+test('stocks use checking, value open positions separately and enforce prices and hours',()=>{
+  const s=T.create(63),p=s.player,c=T.companies[1];
+  const price=T.quote(s,c).price;
+  const trade=(side,n,limit=price)=>T.trade(s,c.symbol,side,n,limit);
+  assert.match(trade('buy',2),/account/);
+  T.useRoom(s,9,4);T.useRoom(s,9,5);
+  for(const n of [-1,0,.5,NaN,100])trade('buy',n);
+  assert.equal(p.checking,69);
+  trade('buy',3);
+  assert.equal(T.bankStatement(s).netWorth,69);
+  assert.equal(T.quote(s,c).shares,3);
+  trade('sell',4);
+  assert.equal(T.quote(s,c).shares,3);
+  T.useRoom(s,9,2);T.useRoom(s,9,3);
+  assert.equal(T.quote(s,c).shares,3);
+  s.time+=T.ticksPerDay/24;
+  const next=T.quote(s,c);
+  assert.notEqual(next.price,price);
+  assert.equal(next.history.at(-2),price);
+  assert.match(trade('sell',1),/changed/);
+  const worth=T.bankStatement(s).netWorth;
+  assert.equal(worth,Number((69+next.gain).toFixed(2)));
+  trade('sell',1,next.price);
+  assert.equal(T.quote(s,c).shares,2);
+  assert.equal(T.bankStatement(s).netWorth,worth);
+  s.time=9*T.ticksPerDay/24;
+  assert.match(trade('sell',1),/closed/);
+});
+
+test('apple trees can be picked independently on the same day',()=>{
+  const s=T.create();
+  const trees=T.streetItems.filter(item=>item.kind==='apple');
+  assert.ok(trees.length>1);
+  for(const tree of trees){
+    Object.assign(s.player,{x:tree.x,y:tree.y});
+    T.useStreetItem(s,tree);
+    T.useStreetItem(s,tree);
+  }
+  assert.equal(s.player.bag.apple,trees.length);
+});
+
+test('all bus stops have clear entrances and fares depend on distance',()=>{
+  const prices=new Set();
+  for(const from of T.busStops){
+    for(const {door} of T.entrances){
+      assert.ok(Math.abs(from.x-door.x)>55||door.y<from.y-17||door.y>from.y+48);
+    }
+    for(const to of T.busDestinations){
+      if(from===to)continue;
+      const s=T.create(),p=s.player;
+      const price=T.fare(from,to);
+      prices.add(price);
+      Object.assign(p,{x:from.x,y:from.y,cash:price-1});
+      assert.equal(T.ride(s,from,to),false);
+      p.cash=price;
+      assert.equal(T.ride(s,from,to),true);
+      assert.deepEqual([p.x,p.y,p.cash,s.time],[to.x,to.y,0,0]);
+      if(to.room!=null)assert.equal(T.doorAt(p),to.room);
+    }
+  }
+  assert.deepEqual([...prices].sort(),[3,4,5]);
+});
+
+test('personal tuition requires payment and gives both study gains once',()=>{
+  const s=dressedTown(),p=s.player;
+  p.cash=24;
+  assert.match(T.useRoom(s,15,1),/costs/);
+  assert.equal(s.time,0);
+  p.cash=35;
+  T.useRoom(s,15,1);
+  T.useRoom(s,15,0);
+  assert.deepEqual([p.cash,p.energy,p.intelligence,p.charisma,T.clock(s).hour],[10,44,29,26,9]);
+});
+
+test('a punch hurts trust and leads to a timed sentence, then release at the station',()=>{
+  const s=dressedTown(),p=s.player,a=s.people[0];
+  assert.equal(T.punch(s,a),false);
+  Object.assign(a,{x:p.x+10,y:p.y});
+  T.befriend(s,a);
+  assert.ok(T.punch(s,a));
+  assert.equal(T.punch(s,a),false);
+  assert.equal(T.friendship(s,a),0);
+  assert.ok(a.social.hurt);
+  assert.ok(s.officer);
+  for(let i=0;i<400&&!p.jailed;i++)T.step(s);
+  assert.equal(p.health,75);
+  assert.equal(p.jailed,true);
+  assert.equal(T.doorAt(p),T.station);
+  const time=s.time;
+  T.step(s);
+  assert.equal(s.time,time);
+  assert.ok(T.serveSentence(s));
+  assert.equal(s.time-time,T.ticksPerDay/4);
+  assert.equal(T.serveSentence(s),false);
+  assert.match(T.useRoom(s,T.station,0),/Arrests: 1/);
+});
+
+test('quotes vary by run, stay fixed between sessions and survive time jumps',()=>{
+  const s=T.create(63),other=T.create(42);
+  const company=T.companies[0],opening=T.quote(s,company);
+  assert.notDeepEqual(T.quote(other,company).history,opening.history);
+  assert.deepEqual(T.quote(structuredClone(s),company),opening);
+  s.time=9*T.ticksPerDay/24;
+  const close=T.quote(s,company);
+  const fund=T.bankStatement(s).price;
+  s.time=T.ticksPerDay-1;
+  assert.deepEqual(T.quote(s,company),close);
+  assert.equal(T.bankStatement(s).price,fund);
+  s.time=30*T.ticksPerDay;
+  const jumped=T.create(63);
+  jumped.time=s.time;
+  assert.deepEqual(T.quote(s,company),T.quote(jumped,company));
+  s.time=0;
+  assert.deepEqual(T.quote(s,company),opening);
+});
+
+test('sales convert open gains into checking without double counting profits',()=>{
+  const s=T.create(77),p=s.player,c=T.companies[1];
+  p.accountOpen=true;
+  p.checking=200;
+  const trade=(side,n)=>T.trade(s,c.symbol,side,n,T.quote(s,c).price);
+  trade('buy',3);
+  T.useRoom(s,9,2);
+  s.time=T.ticksPerDay;
+  trade('buy',2);
+  s.time=7*T.ticksPerDay;
+  const before=T.bankStatement(s);
+  trade('sell',2);
+  const midway=T.bankStatement(s);
+  assert.equal(midway.netWorth,before.netWorth);
+  assert.equal(Math.round(100*(midway.realized+midway.unrealized)),Math.round(100*before.unrealized));
+  trade('sell',3);
+  T.useRoom(s,9,3);
+  const end=T.bankStatement(s);
+  assert.equal(end.unrealized,0);
+  assert.equal(end.realized,before.unrealized);
+  assert.equal(end.netWorth,before.netWorth);
+  assert.equal(end.checking,Number((200+end.realized).toFixed(2)));
+});
+
+test('the simulated market has positive long-run growth and still allows losses',()=>{
+  let total=0,losses=0;
+  for(let seed=0;seed<128;seed++){
+    const s=T.create(seed);
+    s.time=7*T.ticksPerDay;
+    const gain=T.bankStatement(s).price-25;
+    total+=gain;
+    if(gain<0)losses++;
+  }
+  assert.ok(total>0&&losses>0);
+});
+
+test('the full shelter accepts boarding, including the edges away from the sign',()=>{
+  for(const stop of T.busStops){
+    for(const dx of [-stop.width,0,stop.width])for(const dy of [-4,stop.height]){
+      const s=T.create();
+      Object.assign(s.player,{x:stop.x+dx,y:stop.y+dy});
+      assert.equal(T.busStopAt(s.player),stop);
+      assert.ok(T.ride(s,stop,T.busDestinations[0]));
+    }
+    assert.equal(T.busStopAt({x:stop.x,y:stop.y+stop.height+1}),undefined);
+  }
 });

@@ -2,15 +2,18 @@
 
 A browser sandbox about money and who hears things first. Open **index.html** directly in a browser to play. No installation or build step is needed.
 
-You start at the bus stop with $12. Use WASD, arrow keys, or tap to move. The camera follows you around Networth Ave and the surrounding streets. Walk up to an orange doorstep to enter automatically. Press Escape or Back to street to leave. The Fullscreen button expands the game to fill the display when supported.
+You start at the bus stop with $69. Use WASD, arrow keys, or tap to move. The camera follows you around Networth Ave and the surrounding streets. Walk up to an orange doorstep to enter automatically. Press Escape or Back to street to leave. The Fullscreen button expands the game to fill the display when supported.
 
-Follow the argument to Crown Diner and talk to Rosa, the owner, for an interview. Rosa can reply through OpenRouter, or you can use answer choices if chat is unavailable. If she turns you down, wait two periods and ask residents for spare change in the meantime. Buy baggy pants from the Market or earn a friend's reference to make a better first impression. Get to know residents over multiple periods to unlock gossip. Work two diner shifts and interview at The Corp. From there, earn promotions, bring evidence and a trusted witness to the Town Hall, and change how the town does business. Reloading starts a new story while keeping each resident’s conversation history in this browser.
+Follow the argument to the Diner and talk to Rosa, the owner, for an interview. Rosa can reply through OpenRouter, or you can use answer choices if chat is unavailable. If she turns you down, wait two periods and ask residents for spare change in the meantime. Buy baggy pants from the Market or earn a friend's reference to make a better first impression. Get to know residents over multiple periods to unlock gossip. Work two diner shifts and interview at The Corp. From there, earn promotions, bring evidence and a trusted witness to the Town Hall, and change how the town does business. Reloading starts a new story while keeping each resident’s conversation history in this browser.
 
 ## Work hours and pay
 
-Crown Diner pays California’s 2026 statewide minimum of $16.90 per hour, or $67.60 per four-hour shift. The clock advances five in-game minutes per real minute during ordinary play. Diner shifts must fit between 8 AM and 11 PM. The Corp and the Market run shifts between 8 AM and 5 PM.
+The Diner pays California’s 2026 statewide minimum of $16.90 per hour, or $67.60 per four-hour shift. The clock advances five in-game minutes per real minute during ordinary play. Diner shifts must fit between 8 AM and 11 PM. The Corp and the Market run shifts between 8 AM and 5 PM.
 
 Open a free checking account at the Bank before working a diner shift. The Bank is east of the main block, past the Doctor, on the north side of the road. Diner pay goes straight into checking. The wallet holds $150 and the bank can hold the rest. Businesses close at their local hours, and a closed doorway shows the next opening time. Town Hall has public records to study and hosts the vote on The Corp’s contracts.
+
+The Schedule can route you to three more places. The Temp Agency offers one two-hour assignment per day, with a start deadline and the option to release it. Two completed gigs qualify you for a reference and count toward a Corp interview. The Laundromat offers a $4 wash that keeps your outfit presentable for 24 in-game hours, and neighbors sometimes stop in. At the Local Newspaper, earn Bea’s confidence and study the public records to corroborate her invoices, or bring the ledger yourself. Publishing with a source willing to testify opens a path to Town Hall and the whistleblower ending.
+
 
 ## Energy, health, and skills
 

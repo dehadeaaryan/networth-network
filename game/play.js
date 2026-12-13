@@ -1,5 +1,9 @@
 'use strict';
 const el=id=>document.getElementById(id);
+const main=document.querySelector('main');
+const arrival=el('arrival');
+let arrivalStarted=null;
+const arrivalMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const canvas=el('street'), draw=renderer(canvas,el('minimap')), s=Town.create();
 const landing=Town.create();
 landing.player.hidden=true;
@@ -10,7 +14,7 @@ let dark=true;
 function setIcon(id,symbol,label,pressed){
   const button=el(id);
   button.textContent=symbol;
-  button.title=label;
+  button.parentElement.dataset.tooltip=label;
   button.setAttribute('aria-label',label);
   if(pressed!==undefined)button.setAttribute('aria-pressed',String(pressed));
 }
@@ -29,11 +33,13 @@ el('play').onclick=()=>{
   started=true;
   drawLanding=null;
   el('landing').hidden=true;
-  document.querySelector('main').hidden=false;
-  acc=0;
-  update();
-  refresh();
-  el('arrival').showModal();
+  arrivalStarted=performance.now();
+  main.classList.add('arriving');
+  main.hidden=false;
+  arrival.hidden=false;
+  canvas.tabIndex=-1;
+  resizeStreet();
+  el('arrival-title').focus({preventScroll:true});
 };
 const keys=new Set(), p=s.player;
 let paused=false,last=0,acc=0;
@@ -41,37 +47,54 @@ function updatePauseIcon(){setIcon('pause',paused?'▶':'⏸',paused?'Resume':'P
 function toggle(){paused=!paused;keys.clear();updatePauseIcon();}
 updatePauseIcon();
 el('pause').onclick=toggle;
-const {weights,cardio,stock,delivery,snack,study,socialize,shifts,checkup,scuffle}=Town.balance;
+const {laundry,temp,weights,cardio,stock,delivery,technique,workshop,study,socialize,shifts,checkup,scuffle}=Town.balance;
 const jobLabel=(name,{pay,energy,minutes,hours})=>name+' · $'+Town.money(pay)+' / '+energy+' energy / '+(hours?hours+' hr':minutes+' min');
 const trainingLabel=(name,stat,{gain,energy,price,minutes})=>name+' · +'+gain+' '+stat+' / '+energy+' energy / '+minutes+' min'+(price?' / $'+price:'');
+const recoveryLabel=({energy,health})=>[
+  energy?'+'+energy+' energy':'',health?'+'+health+' health':''
+].filter(Boolean).join(' / ');
+const mealLabel=food=>food.name+' · $'+food.price+' / '+recoveryLabel(food)+' / '+food.minutes+' min';
 const rooms = {
   0: ['A cook quit after a fight outside. Shifts run from 8 AM to 11 PM. Pay goes straight to your checking account.',
-    ['Talk to the owner', '', '', jobLabel('Work shift',shifts[1]), 'Talk about tomorrow’s opening shift']],
+    ['Talk to the owner', '', '', jobLabel('Work shift',shifts[1]), 'Talk about tomorrow’s opening shift', 'Ask Rosa what happened', ...Town.dinerMeals.map(mealLabel)]],
   1: ['Welcome to The Corp. We interview for clerk positions here, and office shifts run from 8 AM to 5 PM.',
     ['Start interview', 'Sign off and move on', 'Check the records', 'Work office shift',
       'Apply for manager', 'Inspect expense ledger', 'Apply for CEO', 'End the ghost contracts']],
-  2: ['Lift weights to build strength or run intervals to improve fitness. The Market’s delivery job requires 40 strength points.', [trainingLabel('Lift weights','strength',weights), trainingLabel('Run intervals','fitness',cardio)]],
-  3: ['Baggy pants are everywhere right now. Want to try a pair? I need help stocking shelves between 8 AM and 5 PM.',
-    [jobLabel('Stock shelves',stock), jobLabel('Unload delivery',delivery), 'Buy baggy pants · $8', 'Buy snack · $'+snack.price]],
+  2: ['Lift weights to build strength or run intervals to improve fitness. The Market’s delivery job requires 40 strength points.', [trainingLabel('Lift weights','strength',weights), trainingLabel('Run intervals','fitness',cardio), trainingLabel('Practice lifting form','strength',technique)]],
+  3: ['Baggy pants are still in. Try on a new outfit, pack food for later, or ask about paid work.',
+    [jobLabel('Stock shelves',stock), jobLabel('Unload delivery',delivery), ...Town.marketStock.map(()=>null)]],
   5: ['Rent a place for 30 in-game days. Early cancellation refunds unused rent minus the cancellation fee.',
     [...Town.roomsForRent.map(({name,price,recovery})=>name+' · $'+price.toLocaleString('en-US')+' per month / Restore energy to '+recovery+'%'),
       'Sleep in your room','Cancel lease','Set alarm']],
   6: ['Study public records to qualify for The Corp. Management records can also be brought before council.',
-    ['Bring the ledger before council', trainingLabel('Study the town records','intelligence',study),'Go public with the ledger · End this run']],
+    ['Bring the ledger before council', trainingLabel('Study the town records','intelligence',study),'Go public with the ledger · End this run', 'Practice public speaking · +2 charisma / +2 intelligence / '+workshop.energy+' energy / '+workshop.minutes+' min']],
   7: ['The regulars are talking. If you join a scuffle, you could leave injured.',
     [trainingLabel('Trade stories with regulars','charisma',socialize), 'Join the scuffle · 12 energy / '+scuffle.minutes+' min']],
   8: ['A checkup restores up to 30% health. Come back every 30 days to avoid overdue health loss.', ['Get a checkup · $12 / '+checkup.minutes+' min']],
   9: ['Savings earn 0.1% per in-game day. The Juniper Fund can gain or lose value.',
     ['Save $25 from wallet', 'Move savings to checking', 'Buy one fund share', 'Sell all shares',
-      'Open a free account', 'Deposit all wallet cash', 'Withdraw up to $25']]
+      'Open a free account', 'Deposit all wallet cash', 'Withdraw up to $25']],
+  10:['The paper follows the town’s money. Bring records we can verify and a source willing to speak.',
+    ['Read today’s headline','Check Bea’s invoices · 6 energy / 45 min','Publish the story']],
+  11:['Wash your outfit for your next interview. Sometimes a neighbor is waiting for their laundry.',
+    ['Wash clothes · $'+laundry.price+' / '+laundry.minutes+' min','Catch up','Talk']],
+  12:['Book a two-hour assignment. Finish two gigs and the agency can recommend you for other jobs.',
+    ['Book a sorting job',jobLabel('Start booked assignment',temp),'Release booking']]
 };
 let interviewing=false, dinerInterview=false, interviewHistory=[];
 let shiftOffer=false;
 let streetReplies=0, conversationEnded=false;
 function availableActions(){
-  if(room===0)return p.rank===0?[0]:p.rank===1?(p.shiftPromise?.status==='pending'?[3]:[3,4]):[];
+  if(room===0){
+    const dinerActions=p.rank===0?[0]:p.rank===1?(p.shiftPromise?.status==='pending'?[3]:[3,4]):[];
+    if(!Town.rumorNotebook(s).some(report=>report.source==='Rosa'))dinerActions.push(5);
+    return [...dinerActions,...Town.dinerMeals.map((_,index)=>index+6)];
+  }
   if(room===5)return p.lease?[Town.leaseActions.sleep,Town.leaseActions.cancel,Town.leaseActions.alarm]:Town.roomsForRent.map((_,index)=>index);
-  if(room===6)return p.evidence&&p.ordinance?[0,1,2]:[0,1];
+  if(room===6)return p.evidence&&p.ordinance?[0,1,2,3]:[0,1,3];
+  if(room===10)return [0,...(p.evidence?[]:[1]),...(p.published?[]:[2])];
+  if(room===11)return Town.laundryRegular(s)?[0,1,2]:[0];
+  if(room===12)return p.tempBooking?.status==='pending'?[1,2]:[0];
   if(room===9)return p.accountOpen?[6,5,0,1,2,3]:[4];
   if(room!==1)return rooms[room][1].map((_,index)=>index);
   if(p.rank<2)return interviewing?[1,2]:[0];
@@ -83,10 +106,26 @@ function renderActions(){
   const event=Town.storyEvents[s.storyEvent];
   const actions=availableActions();
   if(event?.room===room)actions.push(99);
+  function marketLabel(index){
+    const [category,id]=Town.marketStock[index-2];
+    if(category==='food'){
+      const food=Town.foods[id];
+      return 'Buy '+food.name.toLowerCase()+' · $'+food.price+' / '+recoveryLabel(food);
+    }
+    const outfit=Town.outfits[id];
+    if(Town.outfitId(p)===id)return outfit.name+' · Wearing';
+    return p.clothes?.[id]?'Wear '+outfit.name.toLowerCase()+' · '+outfit.benefit:
+      'Buy '+outfit.name.toLowerCase()+' · $'+outfit.price+' / '+outfit.benefit;
+  }
   function actionButton(index){
     const button=document.createElement('button');
     const label=index===99?event.label+' · '+(event.pay?'+$'+Town.money(event.pay)+' / ':'')+
       event.benefit+' / '+event.energy+' energy / '+event.minutes+' min':
+      room===3&&index>=2?marketLabel(index):
+      room===3&&index===1?jobLabel('Unload delivery',{...delivery,energy:Town.workEnergy(s,3,1,delivery.energy)}):
+      room===12&&index===1?jobLabel('Start booked assignment',{...temp,energy:Town.workEnergy(s,12,1,temp.energy)}):
+      room===11&&index===1?'Catch up with '+Town.laundryRegular(s).name+' · 2 energy / 15 min':
+      room===11&&index===2?'Talk to '+Town.laundryRegular(s).name:
       room===1&&index===3?jobLabel('Work office shift',shifts[p.rank]):rooms[room][1][index];
     const [title,details]=label.split(' · ');
     button.textContent=title;
@@ -96,11 +135,19 @@ function renderActions(){
       meta.textContent=details.split(' / ').join('  •  ');
       button.append(meta);
     }
+    if(room===3&&index>=2){
+      const [category,id]=Town.marketStock[index-2];
+      button.disabled=category==='clothing'&&Town.outfitId(p)===id;
+    }
     button.onclick=()=>roomAction(index);
     return button;
   }
   if(room===3){
-    const groups=[['Earn money',actions.filter(index=>index<2||index===99)],['Shop',actions.filter(index=>index===2||index===3)]];
+    const groups=[
+      ['Earn money',actions.filter(index=>index<2||index===99)],
+      ['Clothing',actions.filter(index=>Town.marketStock[index-2]?.[0]==='clothing')],
+      ['Food for your backpack',actions.filter(index=>Town.marketStock[index-2]?.[0]==='food')]
+    ];
     el('room-actions').replaceChildren(...groups.map(([title,items])=>{
       const group=document.createElement('section');
       group.className='action-group';
@@ -135,59 +182,119 @@ function residentMemory(id){
 function remember(id,turns){
   const memory=turns.slice(-memoryTurns);
   conversations.set(id,memory);
-  try{localStorage.setItem('networth-resident-'+id,JSON.stringify(memory));}catch{}
+  try{localStorage.setItem('networth-resident-'+id,JSON.stringify(memory.filter(turn=>!turn.social)));}catch{}
 }
 const chat=el('chat');
-function showChat(){
-  if(!nearbyResident||room!==null)return;
+function showChat(resident){
+  if(!resident||chat.open)return;
   dinerInterview=false;
   shiftOffer=false;
   conversationEnded=false;
   streetReplies=0;
-  chattingWith=nearbyResident;
+  chattingWith=resident;
   p.target=null;
+  p.route=[];
   keys.clear();
   el('chat-name').textContent=chattingWith.name;
   el('chat-input').value='';
-  el('chat-status').textContent=chatEnabled?'':'Chat is offline. Open the game through the local server with an OpenRouter key.';
-  el('chat-input').disabled=!chatEnabled;
+  el('chat-status').textContent='';
+  el('chat-input').disabled=false;
   renderChat();
   chat.showModal();
-  if(chatEnabled)el('chat-input').focus();
+  el('chat-input').focus();
 }
 function renderChat(){
   const history=dinerInterview?interviewHistory:residentMemory(chattingWith.id);
   el('chat-log').replaceChildren(...history.map(turn=>{
     const line=document.createElement('p');
-    line.textContent=(turn.role==='user'?'You':chattingWith.name)+': '+turn.content;
+    line.className=turn.role;
+    const speaker=document.createElement('strong');
+    speaker.textContent=turn.role==='user'?'You':chattingWith.name;
+    line.append(speaker,document.createTextNode(turn.content));
     return line;
   }));
   el('chat-log').scrollTop=el('chat-log').scrollHeight;
-  el('chat-send').disabled=!chatEnabled||chatPending||el('chat-input').disabled;
+  const level=dinerInterview?0:Town.friendship(s,chattingWith);
+  el('chat-friendship').hidden=dinerInterview;
+  el('chat-friendship-meter').value=level;
+  el('chat-friendship-value').textContent=level+'/3';
+  const topics=el('chat-topics');
+  const options=dinerInterview||conversationEnded?[]:Town.rumorTopics(s,chattingWith);
+  if(!dinerInterview&&!conversationEnded&&Town.gossip(s,chattingWith)){
+    options.push({id:'local-lead',label:'Ask what’s new around town'});
+  }
+  topics.hidden=options.length===0;
+  topics.replaceChildren(...options.map(({id,label})=>{
+    const button=document.createElement('button');
+    button.textContent=label;
+    button.disabled=chatPending;
+    button.onclick=()=>respondToTopic(id,label);
+    return button;
+  }));
+  el('chat-send').disabled=chatPending||el('chat-input').disabled;
   el('chat-close').disabled=chatPending;
   el('promise-accept').hidden=!shiftOffer||Boolean(p.shiftPromise?.status==='pending');
   el('promise-accept').disabled=chatPending;
   el('chat-fallback').hidden=shiftOffer||!dinerInterview||p.rank!==0||s.issue<(p.retryAt||0);
   el('chat-fallback').disabled=chatPending;
 }
-el('talk').onclick=showChat;
+function addStreetReply(message,reply,social){
+  const resident=chattingWith;
+  remember(resident.id,[...residentMemory(resident.id),
+    {role:'user',content:message,social},{role:'assistant',content:reply,social}]);
+  streetReplies++;
+  if(streetReplies>=Town.conversationPatience(s,resident)){
+    conversationEnded=true;
+    el('chat-input').disabled=true;
+    Town.leaveConversation(s,resident);
+  }
+  el('chat-status').textContent=conversationEnded?resident.name+': I’ve got to get going. See you around.':'';
+}
+function respondToTopic(id,message){
+  const reply=id==='local-lead'?Town.gossip(s,chattingWith):Town.discussRumor(s,chattingWith,id);
+  if(!reply)return;
+  el('chat-input').value='';
+  addStreetReply(message,reply,true);
+  renderChat();
+  refresh();
+}
+function localStreetReply(resident){
+  const story=Town.publicStory(s);
+  return Town.gossip(s,resident)||(story?'Have you read the paper? '+Town.publicHeadlines[story]+'.':'')||'I’m better at talking about what’s happening around here. Ask me about something nearby.';
+}
+el('talk').onclick=()=>showChat(nearbyResident);
 el('chat-close').onclick=()=>{if(!chatPending)chat.close();};
 chat.addEventListener('cancel',event=>{if(chatPending)event.preventDefault();});
 el('chat-form').onsubmit=async event=>{
   event.preventDefault();
   const input=el('chat-input');
   const message=input.value.trim();
-  if(!message||chatPending||!chatEnabled||input.disabled)return;
+  if(!message||chatPending||input.disabled)return;
   const resident=chattingWith;
   const isInterview=dinerInterview;
+  if(!isInterview){
+    const inquiry=Town.rumorTopics(s,resident).find(({id})=>['nell','kit','backlash'].includes(id));
+    if(inquiry&&/\b(fight|diner|shift|cook|kit|rumou?r)\b/i.test(message)&&
+      /\b(heard|happened|hear|tell|know|did|what|why|about|explain)\b/i.test(message)){
+      respondToTopic(inquiry.id,message);
+      return;
+    }
+    if(!chatEnabled){
+      input.value='';
+      addStreetReply(message,localStreetReply(resident),true);
+      renderChat();
+      return;
+    }
+  }
   const previous=isInterview?interviewHistory:residentMemory(resident.id);
   const history=[...previous.slice(-(isInterview?5:memoryTurns)),{role:'user',content:message}];
+  const dinerRumor=isInterview?'':Town.rumorContext(s,resident);
   chatPending=true;
   renderChat();
   el('chat-status').textContent=resident.name+' is replying…';
   try{
     const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({resident:resident.id,interview:isInterview,shiftOffer,reference:s.people.some(a=>Town.friendship(s,a)>=2),friendship:Town.friendship(s,resident),baggy:p.baggy,history})});
+      signal:AbortSignal.timeout(12000),body:JSON.stringify({resident:resident.id,interview:isInterview,shiftOffer,reference:Town.hasReference(s),dinerRumor,publicStory:Town.publicStory(s),friendship:Town.friendship(s,resident),outfit:Town.outfitId(p),clean:Town.cleanClothes(s),history})});
     if(!response.ok)throw new Error('Chat unavailable');
     const {reply,verdict}=await response.json();
     if(isInterview)showRoomSpeech(reply);
@@ -205,30 +312,30 @@ el('chat-form').onsubmit=async event=>{
         refresh();
       }
     }else{
-      remember(resident.id,turns);
-      streetReplies++;
-      if(streetReplies>=Town.conversationPatience(s,resident)){
-        conversationEnded=true;
-        el('chat-input').disabled=true;
-        Town.leaveConversation(s,resident);
-      }
+      addStreetReply(message,reply,Boolean(dinerRumor)||Boolean(Town.publicStory(s))||previous.some(turn=>turn.social));
     }
     if(chattingWith===resident&&input.value.trim()===message)input.value='';
     el('chat-status').textContent=conversationEnded?resident.name+': I’ve got to get going. See you around.':'';
   }catch{
-    el('chat-status').textContent=isInterview?'Could not get a reply. Retry or use answer choices.':'Could not get a reply. Try sending again.';
+    if(isInterview)el('chat-status').textContent='Could not get a reply. Retry or use answer choices.';
+    else{
+      input.value='';
+      addStreetReply(message,localStreetReply(resident),true);
+    }
   }finally{chatPending=false;renderChat();}
 };
 function checkProximity(){
   if(room!==null||chat.open){el('callout').hidden=true;calloutKey=null;return;}
   nearbyResident=null;
-  let nearest=p.baggy?42:26;
+  const outfit=Town.outfitId(p);
+  let nearest=Math.max(Town.outfits[outfit].reach,Town.cleanClothes(s)?34:26);
   for(const resident of Town.streetResidents(s)){
     const distance=Math.hypot(p.x-resident.x,p.y-resident.y);
     if(distance<nearest){nearest=distance;nearbyResident=resident;}
   }
   const level=nearbyResident?Town.friendship(s,nearbyResident):0;
-  const key=[nearbyResident?.id,level,s.issue,p.baggy,p.energy<2].join('|');
+  const rumorLine=nearbyResident?Town.rumorGreeting(s,nearbyResident):'';
+  const key=[nearbyResident?.id,level,s.issue,outfit,p.energy<2,rumorLine,p.lastAsk].join('|');
   if(key===calloutKey)return;
   calloutKey=key;
   el('callout').hidden=!nearbyResident;
@@ -240,9 +347,24 @@ function checkProximity(){
   el('befriend').disabled=level===3||p.friends?.[nearbyResident?.id]?.period===s.issue||p.energy<2;
   el('beg').hidden=!nearbyResident||p.rank!==0;
   el('beg').disabled=p.lastAsk===s.issue;
-  const greeting=nearbyResident?nearbyResident.name+': '+(Town.gossip(s,nearbyResident)||
-    (residentMemory(nearbyResident.id).length?'Hey, good to see you again.':p.baggy?'Nice pants. Good to see you.':'Hey. I’m on my way somewhere.')):'';
+  el('callout-name').textContent=nearbyResident?.name||'';
+  const greeting=nearbyResident?(rumorLine||Town.gossip(s,nearbyResident)||
+    (residentMemory(nearbyResident.id).length?'Hey, good to see you again.':outfit==='baggy'?'Nice pants. Good to see you.':'Hey. I’m on my way somewhere.')):'';
   el('callout-text').textContent=greeting;
+}
+function positionCallout(alpha){
+  const bubble=el('callout');
+  if(bubble.hidden||!nearbyResident)return;
+  const camera=streetCamera(s,alpha,canvas);
+  const x=nearbyResident.prevX+(nearbyResident.x-nearbyResident.prevX)*alpha;
+  const y=nearbyResident.prevY+(nearbyResident.y-nearbyResident.prevY)*alpha;
+  const stage=canvas.parentElement;
+  const width=bubble.offsetWidth;
+  const height=bubble.offsetHeight;
+  const left=canvas.offsetLeft+(x-camera.x)*camera.zoom*canvas.clientWidth/canvas.width-width/2;
+  const top=canvas.offsetTop+(y-29-camera.y)*camera.zoom*canvas.clientHeight/canvas.height-height;
+  bubble.style.transform='translate('+Math.round(Math.max(4,Math.min(stage.clientWidth-width-4,left)))+
+    'px,'+Math.round(Math.max(4,Math.min(stage.clientHeight-height-4,top)))+'px)';
 }
 el('befriend').onclick=()=>{
   if(nearbyResident&&Town.befriend(s,nearbyResident)){checkProximity();refresh();}
@@ -330,6 +452,7 @@ function openInterview(){
 }
 let room = null;
 let interiorScene=null;
+let lastLaundryRegular=null;
 let speakingUntil=0;
 const reduceInteriorMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function showRoomSpeech(message){
@@ -340,6 +463,7 @@ function paintInterior(now){
   if(interiorScene)interiorScene(reduceInteriorMotion?0:now,now<speakingUntil);
 }
 let lastDoor = null;
+let guidedRoom=null;
 function nearbyRoom(){
   const door=Town.doorAt(p);
   return door===-1?undefined:String(door);
@@ -360,6 +484,7 @@ let activityScene=null;
 const activityTitles={
   sleep:'Sleeping',cook:'Working the diner shift',office:'Working at The Corp',
   study:'Studying',stock:'Working at the Market',lift:'Working out',social:'Talking with the regulars',
+  meal:'Eating at the Diner',laundry:'Doing laundry',temp:'Sorting stock for a temp assignment',
   scuffle:'Caught in a scuffle',doctor:'Getting a checkup',records:'Reviewing records'
 };
 function animateActivity(kind,previousTime,done){
@@ -375,13 +500,19 @@ cutscene.addEventListener('cancel',event=>event.preventDefault());
 function activityKind(location,index,event){
   if(index===99)return {extra_shift:'cook',market_favor:'stock',quiet_witness:'social',review_ledger:'records'}[event];
   if(location===0&&index===3)return 'cook';
+  if(location===0&&index>=6)return 'meal';
   if(location===1&&index===3)return 'office';
   if(location===5&&index===Town.leaseActions.sleep)return 'sleep';
   if(location===6&&index===1)return 'study';
+  if(location===6&&index===3)return 'social';
   if(location===2)return 'lift';
   if(location===3&&index<2)return 'stock';
   if(location===7)return index===0?'social':'scuffle';
   if(location===8)return 'doctor';
+  if(location===10&&index===1)return 'records';
+  if(location===11&&index===0)return 'laundry';
+  if(location===11&&index===1)return 'social';
+  if(location===12&&index===1)return 'temp';
   return null;
 }
 function roomAction(index){
@@ -390,6 +521,13 @@ function roomAction(index){
   if(room===5&&index===Town.leaseActions.alarm){openAlarm();return;}
   if(room===0&&index===0){openInterview();return;}
   if(room===0&&index===4){openShiftOffer();return;}
+  if(room===0&&index===5){
+    showRoomSpeech(Town.discussRumor(s,{id:-1},'rosa'));
+    renderActions();
+    refresh();
+    return;
+  }
+  if(room===11&&index===2){showChat(Town.laundryRegular(s));return;}
   if(room===1&&index===0)interviewing=true;
   const kind=activityKind(room,index,s.storyEvent);
   const previousTime=s.time;
@@ -413,6 +551,7 @@ function enter(id){
   keys.clear();
   p.target=null;
   const [description]=rooms[room];
+  lastLaundryRegular=room===11?Town.laundryRegular(s):null;
   const daysUntilCheckup=Math.max(0,Math.ceil((p.checkupAt+Town.ticksPerMonth-s.time)/Town.ticksPerDay));
   el('room-title').textContent=Town.places[room].name;
   el('interior').dataset.room=id;
@@ -439,34 +578,47 @@ function updateFullscreenIcon(){
   resizeStreet();
   setIcon('fullscreen',fullscreen?'⊡':'⛶',fullscreen?'Exit fullscreen':'Enter fullscreen',fullscreen);
 }
-function resizeStreet(){
-  let width=760;
-  let height=400;
-  if(document.fullscreenElement){
-    const stage=canvas.parentElement;
-    if(!stage.clientWidth||!stage.clientHeight)return;
-    const scale=760/Math.max(stage.clientWidth,stage.clientHeight);
-    width=Math.max(1,Math.round(stage.clientWidth*scale));
-    height=Math.max(1,Math.round(stage.clientHeight*scale));
-  }
-  if(canvas.width!==width)canvas.width=width;
-  if(canvas.height!==height)canvas.height=height;
+function resizeCanvasToDisplay(surface){
+  const width=surface.clientWidth;
+  const height=surface.clientHeight;
+  if(!width||!height)return;
+  const density=Math.min(window.devicePixelRatio||1,3840/Math.max(width,height));
+  const pixelWidth=Math.max(1,Math.round(width*density));
+  const pixelHeight=Math.max(1,Math.round(height*density));
+  if(surface.width!==pixelWidth)surface.width=pixelWidth;
+  if(surface.height!==pixelHeight)surface.height=pixelHeight;
 }
-if(typeof ResizeObserver==='function')new ResizeObserver(resizeStreet).observe(canvas.parentElement);
+function resizeStreet(){
+  resizeCanvasToDisplay(canvas);
+  if(!started)resizeCanvasToDisplay(el('landing-street'));
+}
+resizeStreet();
+if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(resizeStreet);
+  observer.observe(canvas.parentElement);
+  observer.observe(el('landing'));
+}
 window.addEventListener('resize',resizeStreet);
 document.addEventListener('fullscreenchange',updateFullscreenIcon);
 updateFullscreenIcon();
+const townActivity=el('town-activity');
+el('activity-open').onclick=()=>{
+  keys.clear();
+  p.target=null;
+  townActivity.showModal();
+};
 const directions={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]};
 window.addEventListener('keydown',e=>{
-  if(!started||ending.open||localInterviewDialog.open||cutscene.open||closedDoor.open||chat.open||el('arrival').open||el('inventory').open||alarm.open||debugDialog.open||el('schedule').open)return;
+  if(!started||ending.open||localInterviewDialog.open||cutscene.open||closedDoor.open||chat.open||arrivalStarted!==null||el('inventory').open||alarm.open||debugDialog.open||el('schedule').open||rumorBook.open||townActivity.open)return;
   if(e.key==='F2'){e.preventDefault();el('debug-open').hidden=false;openDebug();return;}
   if(e.key==='Escape'&&room!==null){leave();return;}
-  if(room===null&&Object.hasOwn(directions,e.key)){e.preventDefault();keys.add(e.key);}
+  if(room===null&&Object.hasOwn(directions,e.key)){e.preventDefault();guidedRoom=null;s.trackedRoom=null;keys.add(e.key);}
 });
 window.addEventListener('keyup',e=>keys.delete(e.key));
 window.addEventListener('blur',()=>keys.clear());
 canvas.addEventListener('pointerdown',e=>{
-  if(paused||room!==null)return;
+  if(paused||room!==null||arrivalStarted!==null)return;
+  s.trackedRoom=null;
   const box=canvas.getBoundingClientRect();
   const camera=streetCamera(s,acc/50,canvas);
   const point=streetPoint(
@@ -476,37 +628,66 @@ canvas.addEventListener('pointerdown',e=>{
   const [target,...route]=Town.destination(p,point);
   p.target=target;
   p.route=route;
-  if(Town.doorAt(route.at(-1)||target)===Number(lastDoor)&&lastDoor!==null)lastDoor=null;
+  guidedRoom=Town.doorAt(route.at(-1)||target);
+  if(lastDoor!==null&&guidedRoom===Number(lastDoor))lastDoor=null;
   canvas.focus();
 });
 const statDisplays=new Map();
 for(const name of ['energy','health','charisma','intelligence','strength','fitness']){
   const bounded=name==='energy'||name==='health';
-  const label=document.createElement(bounded?'label':'div');
-  label.className=bounded?'stat':'stat stat-number';
-  label.append(name[0].toUpperCase()+name.slice(1));
+  const stat=document.createElement('div');
+  stat.className='stat '+(bounded?'stat-vital':'stat-skill');
+  stat.dataset.stat=name;
+  const label=document.createElement('span');
+  label.className='stat-label';
+  label.textContent=name[0].toUpperCase()+name.slice(1);
+  const value=document.createElement('strong');
+  stat.append(label,value);
   let meter=null;
   if(bounded){
     meter=document.createElement('meter');
     meter.max=100;
-    label.append(meter);
+    meter.setAttribute('aria-label',label.textContent);
+    stat.append(meter);
   }
-  const value=document.createElement('span');
-  label.append(value);
-  el('stats').append(label);
+  el(bounded?'vitals':'skills').append(stat);
   statDisplays.set(name,{meter,value});
 }
 function renderBackpack(){
-  const items=['Wallet · $'+Town.money(p.cash),p.baggy?'Baggy pants · equipped':'Casual clothes · equipped'];
-  items.push(Number.isInteger(p.alarm)?'Alarm · '+showAlarmTime(p.alarm):'Alarm · off');
-  if(p.bag.snacks)items.push('Snacks · '+p.bag.snacks+' · +'+snack.gain+' energy each');
+  const items=['Wallet · $'+Town.money(p.cash),'Alarm · '+(Number.isInteger(p.alarm)?showAlarmTime(p.alarm):'off')];
   if(p.evidence)items.push('Copy of The Corp ledger');
   el('inventory-items').replaceChildren(...items.map(item=>{
     const line=document.createElement('li');
     line.textContent=item;
     return line;
   }));
-  el('eat').disabled=!p.bag.snacks||p.energy===100;
+  function row(copy,label,disabled,action){
+    const line=document.createElement('li');
+    const item=document.createElement('span');
+    item.textContent=copy;
+    const button=document.createElement('button');
+    button.textContent=label;
+    button.disabled=disabled;
+    button.onclick=()=>{
+      const list=line.parentElement;
+      action();
+      renderBackpack();
+      if(room!==null)renderActions();
+      refresh();
+      (list?.querySelector('button:not(:disabled)')||el('close-backpack')).focus();
+    };
+    line.append(item,button);
+    return line;
+  }
+  const foodRows=Object.entries(Town.foods).filter(([id])=>p.bag[id]).map(([id,food])=>
+    row(food.name+' ×'+p.bag[id]+' · '+recoveryLabel(food),'Use',!Town.canEat(s,food),()=>Town.eat(s,id)));
+  el('backpack-food').replaceChildren(...foodRows);
+  el('backpack-food-empty').hidden=foodRows.length>0;
+  const outfit=Town.outfitId(p);
+  el('backpack-clothes').replaceChildren(...Object.entries(Town.outfits)
+    .filter(([id])=>id==='casual'||id===outfit||p.clothes?.[id])
+    .map(([id,item])=>row(item.name+(id===outfit&&Town.cleanClothes(s)?' · freshly washed':''),
+      id===outfit?'Equipped':'Wear',id===outfit,()=>Town.equip(s,id))));
 }
 const alarm=el('alarm');
 function showAlarmTime(minutes){
@@ -544,7 +725,6 @@ el('backpack').onclick=()=>{
   el('inventory').showModal();
 };
 el('close-backpack').onclick=()=>el('inventory').close();
-el('eat').onclick=()=>{Town.eat(s);renderBackpack();refresh();};
 el('street-sleep').onclick=()=>{
   if(room!==null||paused)return;
   keys.clear();
@@ -575,9 +755,13 @@ const debugRank=document.createElement('select');
 ['New in town','Diner cook','Corp clerk','Corp manager','Corp CEO'].forEach((title,rank)=>{
   debugRank.add(new Option(title,rank));
 });
+const debugSpeed=document.createElement('select');
+for(const multiplier of [1,1.5,2,3,4]){
+  debugSpeed.add(new Option(multiplier===1?'1× (normal)':multiplier+'×',multiplier));
+}
 const debugTime=document.createElement('input');
 debugTime.type='time';debugTime.required=true;
-for(const [label,input] of [['Career',debugRank],['Time of day',debugTime]]){
+for(const [label,input] of [['Career',debugRank],['Time of day',debugTime],['Walking speed',debugSpeed]]){
   const field=document.createElement('label');
   field.append(label,input);el('debug-fields').append(field);
 }
@@ -587,6 +771,7 @@ function openDebug(){
   const {hour,minute}=Town.clock(s);
   debugTime.value=String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0');
   debugRank.value=p.rank;
+  debugSpeed.value=p.speedMultiplier;
   for(const [name,input] of debugInputs)input.value=Math.min(p[name],Number(input.max));
   debugInputs.get('checking').disabled=!p.accountOpen;
   el('debug-hire').disabled=p.rank!==0;
@@ -611,6 +796,7 @@ el('debug-form').onsubmit=event=>{
   for(const [name,input] of debugInputs){
     if(!input.disabled&&Number.isFinite(input.valueAsNumber))p[name]=input.valueAsNumber;
   }
+  p.speedMultiplier=Number(debugSpeed.value);
   const nextRank=Number(debugRank.value);
   if(nextRank!==p.rank){
     p.rank=nextRank;
@@ -657,22 +843,24 @@ function showEnding(){
   el('ending-title').textContent=ruler?'Ruler of the World':'Whistleblower';
   el('ending-copy').textContent=ruler?
     'You ended the ghost contracts from the CEO’s office. Networth Ave now takes its cues from you.':
-    'You went public with the ledger. The town knows who exposed the contracts, and the CEO seat goes to someone else.';
+    'You went public with the records. The town knows who exposed the contracts, and the CEO seat goes to someone else.';
+  if(p.published)el('ending-copy').textContent+=' From the Local Newspaper: “'+Town.newspaperHeadline(s)+'.”';
   ending.showModal();
 }
 ending.addEventListener('cancel',event=>event.preventDefault());
 el('play-again').onclick=()=>location.reload();
-el('objective-route').onclick=()=>{
-  const objective=Town.objective(s);
-  if(objective.room===null||paused)return;
-  s.trackedRoom=objective.room;
+function routeToRoom(destination){
+  if(destination===null||paused)return;
+  s.trackedRoom=destination;
   if(room!==null)leave();
-  const [target,...route]=Town.destination(p,Town.places[objective.room].door);
+  guidedRoom=destination;
+  const [target,...route]=Town.destination(p,Town.places[destination].door);
   p.target=target;
   p.route=route;
-  if(lastDoor===String(objective.room))lastDoor=null;
+  if(lastDoor===String(destination))lastDoor=null;
   canvas.focus();
-};
+}
+el('objective-route').onclick=()=>routeToRoom(Town.objective(s).room);
 el('schedule-open').onclick=()=>{
   keys.clear();
   p.target=null;
@@ -682,13 +870,23 @@ el('schedule-open').onclick=()=>{
     const shift=id===0?shifts[1]:id===1?shifts[Math.max(2,p.rank)]:null;
     row.textContent=place.name+' · '+(hours?hours.map(hour=>showAlarmTime(hour*60)).join('–'):'Always open')+
       (shift?' · '+shift.hours+' hr shift, latest start '+showAlarmTime((hours[1]-shift.hours)*60):'');
+    if(id>=10){
+      const route=document.createElement('button');
+      route.textContent='Go';
+      route.setAttribute('aria-label','Go to '+place.name);
+      route.onclick=()=>{el('schedule').close();routeToRoom(id);};
+      row.append(' ',route);
+    }
     return row;
   });
   el('schedule-hours').replaceChildren(...rows);
   const promise=p.shiftPromise;
   el('schedule-promise').textContent=promise?
     'Rosa’s opening shift · Day '+Town.clock({time:promise.start}).day+' at 8 AM · '+promise.status:
-    'No shift promises yet.';
+    'No diner shift promises yet.';
+  const booking=p.tempBooking;
+  if(booking)el('schedule-promise').textContent+=' · Temp assignment: '+booking.status+
+    (booking.status==='pending'?' (start by '+Town.tempDeadline(s)+')':'');
   el('schedule').showModal();
 };
 el('schedule-close').onclick=()=>el('schedule').close();
@@ -723,7 +921,6 @@ function refresh(){
   el('shift').textContent=p.victory?'Networth Ave answers to you':['New in town','Diner cook','Corp clerk','Corp manager','Corp CEO'][p.rank];
   const objective=Town.objective(s);
   s.objectiveRoom=objective.room;
-  if(s.trackedRoom!==objective.room)s.trackedRoom=null;
   if(el('hint').textContent!==objective.text)el('hint').textContent=objective.text;
   el('objective-route').hidden=objective.room===null;
   showEnding();
@@ -732,11 +929,6 @@ function refresh(){
 if(location.protocol.startsWith('http')){
   fetch('/api/status').then(response=>response.json()).then(status=>{
     chatEnabled=status.chat;
-    if(chat.open&&chatEnabled){
-      el('chat-input').disabled=false;
-      renderChat();
-      el('chat-status').textContent='';
-    }
   }).catch(()=>{});
 }
 const actors=[...s.people,p];
@@ -749,17 +941,47 @@ function update(){
   for(const a of actors){a.prevX=a.x;a.prevY=a.y;}
   let dx=0,dy=0;for(const key of keys){dx+=directions[key][0];dy+=directions[key][1];}
   p.walking=Boolean(dx||dy);
-  if(p.walking){p.target=null;const len=Math.hypot(dx,dy);Town.walk(s,streetPoint(p.x+3*dx/len,p.y+3*dy/len),3);}
+  if(p.walking){
+    p.target=null;
+    const len=Math.hypot(dx,dy);
+    const speed=3*p.speedMultiplier;
+    Town.walk(s,streetPoint(p.x+speed*dx/len,p.y+speed*dy/len),speed);
+  }
   Town.step(s,chat.open&&!dinerInterview&&!conversationEnded?chattingWith:null);
   const door=nearbyRoom();
   if(door!==lastDoor)lastDoor=null;
-  if(room===null&&door!==undefined&&door!==lastDoor){
+  if(room===null&&door!==undefined&&door!==lastDoor&&(guidedRoom===null||Number(door)===guidedRoom||!p.target)){
+    guidedRoom=null;
     if(Town.isOpen(s,Number(door)))enter(door);
     else showClosedDoor(door);
   }
+  if(!p.target)guidedRoom=null;
   checkProximity();
+  if(room===11){
+    const regular=Town.laundryRegular(s);
+    if(regular!==lastLaundryRegular){
+      lastLaundryRegular=regular;
+      renderActions();
+    }
+  }
   if(s.tick%10===1)refresh();
 }
+const rumorBook=el('rumor-book');
+el('rumor-open').onclick=()=>{
+  keys.clear();
+  const entries=Town.rumorNotebook(s);
+  el('rumor-empty').hidden=entries.length>0;
+  el('rumor-entries').replaceChildren(...entries.map(({source,text,day,via})=>{
+    const entry=document.createElement('li');
+    const heading=document.createElement('strong');
+    heading.textContent=source+' · Day '+day+(via?' · Heard through '+via:'');
+    const account=document.createElement('p');
+    account.textContent=text;
+    entry.append(heading,account);
+    return entry;
+  }));
+  rumorBook.showModal();
+};
 const closedDoor=el('closed-door');
 function showClosedDoor(id){
   if(closedDoor.open)return;
@@ -793,6 +1015,9 @@ function frame(now){
       acc-=50;
     }
     drawLanding(landing,now,acc/50);
+  }else if(arrivalStarted!==null){
+    const progress=arrivalMotion.matches?1:Math.max(0,Math.min(1,(now-arrivalStarted)/1800));
+    draw(s,now,1,s.time,progress);
   }else{
     if(activityScene){
       const scene=activityScene;
@@ -809,15 +1034,28 @@ function frame(now){
       requestAnimationFrame(frame);
       return;
     }
-    if(!paused&&!el('arrival').open&&!el('inventory').open&&!alarm.open&&!debugDialog.open&&!el('schedule').open&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){
+    if(!paused&&!el('inventory').open&&!alarm.open&&!debugDialog.open&&!el('schedule').open&&!rumorBook.open&&!townActivity.open&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){
       paintTime+=dt;
       acc+=dt;
       while(acc>=50&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){update();acc-=50;}
     }
-    if(room===null)draw(s,paintTime,acc/50);
-    else paintInterior(now);
+    if(room===null){
+      draw(s,paintTime,acc/50);
+      positionCallout(acc/50);
+    }else paintInterior(now);
   }
   requestAnimationFrame(frame);
 }
-el('arrive').onclick=()=>el('arrival').close();
+el('arrive').onclick=()=>{
+  if(arrivalStarted===null)return;
+  arrivalStarted=null;
+  arrival.hidden=true;
+  main.classList.remove('arriving');
+  canvas.tabIndex=0;
+  resizeStreet();
+  acc=0;
+  update();
+  refresh();
+  canvas.focus();
+};
 requestAnimationFrame(frame);

@@ -27,6 +27,44 @@ function drawFatigue(canvas,ctx,time,strength){
     ctx.drawImage(fatigueBuffer,left,y,sampleWidth,h,0,y,width,h);
   }
 }
+// Tiny shared glyphs for the wheel and the reactions above residents.
+const emoteArt={
+  Wave:['#ffd18b','001010100','101010101','101010101','011111101','001111111','101111111','011111110','001111110','000111100'],
+  Dance:['#8febe2','000111111','000111111','000100001','000100001','000100111','011101111','111100110','111000000','010000000'],
+  Laugh:['#ffcf57','001111100','011111110','110111011','101010101','111111111','100000001','010000010','011000110','001111100'],
+  Heart:['#ff8295','000000000','011101110','111111111','111111111','111111111','011111110','001111100','000111000','000010000'],
+  Cheer:['#ffe489','000010000','000111000','000111000','111111111','011111110','001111100','001111100','011101110','010000010'],
+  Shrug:['#c9b5ff','001111100','011000110','011000110','000001100','000111000','000110000','000000000','000110000','000110000'],
+  Clap:['#ffbb78','010010010','001000100','000010000','001001000','011001100','111001110','111111111','011111110','001101100'],
+  Cry:['#89cffa','000010000','000111000','000111000','001111100','011111110','010111110','010111110','011111110','001111100']
+};
+function drawEmoteIcon(ctx,name,x,y){
+  const [color,...rows]=emoteArt[name];
+  ctx.fillStyle=color;
+  rows.forEach((row,j)=>{
+    for(let i=0;i<row.length;i++)if(row[i]==='1')ctx.fillRect(x+i,y+j,1,1);
+  });
+}
+function emotePose(actor,tick){
+  const action=actor.emote;
+  if(!action||tick<action.start||tick>=action.end)return null;
+  const name=action.name;
+  const phase=stillView.matches ? .75 : Math.sin((tick-action.start)*.42);
+  const bounce=Math.abs(phase);
+  const hands={
+    Wave:[[-7,7],[10+phase*3,-9]],
+    Dance:[[-10,-4+phase*7],[10,-4-phase*7]],
+    Laugh:[[-3,2],[4,2]],
+    Heart:[[-1,1],[1,1]],
+    Cheer:[[-9,-10+bounce*4],[9,-10+bounce*4]],
+    Shrug:[[-12,-2+bounce*4],[12,-2+bounce*4]],
+    Clap:[[-1-bounce*6,1],[1+bounce*6,1]],
+    Cry:[[-3,-5],[3,-5]]
+  };
+  return {name,hands:hands[name],stride:name==='Dance'?Math.round(phase*3):0,
+    lift:Math.round(bounce*({Dance:3,Cheer:4,Laugh:2,Shrug:1}[name]||0)),
+    sway:name==='Dance'?Math.round(phase*3):0};
+}
 function renderer(canvas,minimap){
   const bg=document.createElement('canvas');bg.width=760;bg.height=400;
   let c=bg.getContext('2d');
@@ -607,10 +645,11 @@ function renderer(canvas,minimap){
       const x=Math.round(a.prevX+(a.x-a.prevX)*alpha),y=Math.round(a.prevY+(a.y-a.prevY)*alpha),player=a===s.player;
       const moving=player?a.target||a.walking:a.x!==a.prevX||a.y!==a.prevY;
       const phase=stillView.matches?0:Math.sin(time/94+(a.id||0));
-      const stride=moving?Math.round(phase*2):0;
+      const pose=emotePose(a,s.tick+alpha);
+      const stride=pose?pose.stride:moving?Math.round(phase*2):0;
       const facing=Math.sign(a.x-a.prevX),back=a.y<a.prevY&&Math.abs(a.y-a.prevY)>Math.abs(a.x-a.prevX);
       const seated=player&&a.seated;
-      const lift=seated?-5:Math.abs(stride)===2?1:0;
+      const lift=pose?pose.lift:seated?-5:Math.abs(stride)===2?1:0;
       const outfit=player?Town.outfitId(a):null;
       const bottom=player?Town.bottomId(a):null;
       const ink='#273239',skin='#e8b797';
@@ -633,9 +672,9 @@ function renderer(canvas,minimap){
         else{rect(foot-2+facing,base-2,5,3,ink);rect(foot-2+facing,base,4,1,'#decbb2');}
       }
       const flinch=!stillView.matches&&s.tick-a.hitAt<6;
-      c.save();c.translate(flinch?2:0,-lift);
+      c.save();c.translate(flinch?2:pose?.sway||0,-lift);
       rect(x-6,y-17,13,11,ink);rect(x-5,y-16,11,9,cloth);
-      for(const d of [-1,1]){
+      if(!pose)for(const d of [-1,1]){
         const arm=x+6*d-stride;
         rect(arm-1,y-15,3,8,ink);
         rect(arm-1,y-14,3,4,outfit==='vest'?skin:cloth);
@@ -665,6 +704,16 @@ function renderer(canvas,minimap){
         rect(x-4,y-23,1,5,'#ffd8ad');
         for(const dx of [-2,2])rect(x+dx+facing,y-21,1,2,ink);
       }
+      if(pose){
+        for(const [i,[dx,dy]] of pose.hands.entries()){
+          const shoulder=i?5:-5;
+          for(let k=0;k<=8;k++){
+            const ax=x+Math.round(shoulder+(dx-shoulder)*k/8);
+            const ay=y-15+Math.round(dy*k/8+Math.sin(k*Math.PI/8)*3);
+            rect(ax-1,ay-1,3,3,k<4?cloth:skin);
+          }
+        }
+      }
       if(a===s.officer){
         rect(x-6,y-28,13,5,'#213a5c');rect(x-1,y-27,3,3,'#efc668');
         rect(x+2,y-14,2,3,'#efc668');label('POLICE',x,y-32,7,ink);
@@ -684,6 +733,11 @@ function renderer(canvas,minimap){
         c.drawImage(tree.foliage,tree.x-32,tree.y-64);
         c.restore();
       }
+      if(pose){
+        const top=y-43;
+        rect(x-7,top,15,13,'#263334');rect(x-2,top+13,5,2,'#263334');
+        drawEmoteIcon(c,pose.name,x-4,top+2);
+      }
       if(player){
         const odor=Town.hygiene(s).level;
         for(let i=0;i<odor*2;i++){
@@ -693,7 +747,8 @@ function renderer(canvas,minimap){
             rect(base+wave,y-11-j,2,1,odor===2?'#a9e23b':'#cde785');
           }
         }
-        label('YOU',x,y-31,10,'#233336');rect(x-2,y-29,4,2,'#e1ac36');}
+        if(!pose){label('YOU',x,y-31,10,'#233336');rect(x-2,y-29,4,2,'#e1ac36');}
+      }
     }
     if(fight!==null)dinerFight(fight);
     const dusk=Math.max(0,1-Math.abs(daytime-17.75)/2.25);

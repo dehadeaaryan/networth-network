@@ -1218,3 +1218,35 @@ test('the full shelter accepts boarding, including the edges away from the sign'
     assert.equal(T.busStopAt({x:stop.x,y:stop.y+stop.height+1}),undefined);
   }
 });
+
+test('nearby residents roll once per dance and friends join more often',t=>{
+  const s=T.create(),a=s.people[0],b=s.people[1];
+  Object.assign(a,{x:380,y:250,rest:200});
+  Object.assign(b,{x:388,y:250,rest:200});
+  s.player.friends={[b.id]:{level:1}};
+  let roll=.4;
+  t.mock.method(Math,'random',()=>roll);
+  assert.ok(T.emote(s,'Dance'));
+  for(let i=0;i<6;i++)T.step(s);
+  assert.ok(s.player.emote.seen.includes(a.id));
+  assert.equal(b.emote?.name,'Dance');
+  roll=0;
+  while(s.tick<100){
+    T.step(s);
+    assert.equal(a.emote,undefined);
+  }
+  assert.equal(b.emote,undefined);
+  assert.equal(s.player.emote,undefined);
+});
+
+test('residents cannot see a dance through the bar',t=>{
+  const s=T.create(),a=s.people[0];
+  Object.assign(s.player,{x:230,y:310});
+  Object.assign(a,{x:315,y:310,rest:200});
+  t.mock.method(Math,'random',()=>0);
+  T.emote(s,'Dance');
+  for(let i=0;i<8;i++)T.step(s);
+  assert.ok(Math.hypot(a.x-s.player.x,a.y-s.player.y)<100);
+  assert.ok(!s.player.emote.seen.includes(a.id));
+  assert.equal(a.emote,undefined);
+});

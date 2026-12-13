@@ -27,7 +27,7 @@ if(publicOrigin&&!preview&&(!playtestPassword||playtestPassword.length<16)){
   throw new Error('Hosted playtests require a PLAYTEST_PASSWORD of at least 16 characters.');
 }
 function digest(value){return createHash('sha256').update(value).digest();}
-const expectedAuth=publicOrigin&&!preview?digest('player:'+playtestPassword):null;
+const expectedAuth=publicOrigin&&!preview?digest('gfrkad:'+playtestPassword):null;
 function authenticated(header){
   if(!header?.startsWith('Basic '))return false;
   const credentials=Buffer.from(header.slice(6),'base64');

@@ -797,3 +797,54 @@ dialog h2 { font-size: 1.25rem; line-height: 1.2; }
 #serve { margin-top: 12px; background: var(--accent); color: #231b13; }
 #market-jump { margin-top: 8px; background: #21594b; color: #fff5db; border-color: #84bfa4; }
 #market-jump:hover { background: #306f60; }
+
+/* Eight equal sectors, clockwise from twelve o'clock. */
+#emote-wheel {
+  --wheel-size: min(88vw, 85dvh, 420px);
+  width: var(--wheel-size);
+  height: var(--wheel-size);
+  user-select: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 3px solid #f5d8a5;
+  border-radius: 50%;
+  background:
+    repeating-conic-gradient(from -22.5deg, #e6d0ad66 0 .55deg, transparent .55deg 45deg),
+    conic-gradient(from var(--start), var(--sector) 0 45deg, transparent 45deg),
+    radial-gradient(circle,#3a3830,#171e22f7);
+  box-shadow: 0 0 0 6px #1d282acc, 0 14px 60px #0009;
+  container-type: inline-size;
+  touch-action: none;
+}
+#emote-wheel::backdrop { background: #0b141b78; }
+#emote-wheel button {
+  position: absolute;
+  transform: translate(-50%,-50%);
+  background: none;
+  border: none;
+  padding: 0;
+  width: 25%;
+  color: #fff3db;
+  font-size: 3.6cqw;
+  line-height: 1.2;
+  display: grid;
+  justify-items: center;
+  gap: 1cqw;
+}
+#emote-wheel canvas { width: 10cqw; height: 10cqw; image-rendering: pixelated; }
+#emote-wheel button.selected canvas { transform: scale(1.12); }
+#emote-wheel #emote-cancel {
+  left: 50%; top: 50%;
+  width: 36%; aspect-ratio: 1;
+  align-content: center;
+  background: #203d38;
+  border: 2px solid #f5d8a5;
+  font-size: 4.7cqw;
+}
+#emote-cancel small { font-size: 3cqw; color: #f5d8a5; }
+#emote-wheel button:focus-visible { outline: 2px solid #ffda9e; }
+@media (max-width: 480px) {
+  .hud-tools { gap: 3px; }
+  .hud-tools .tool .icon-button { width: min(2.45rem, calc((100vw - 50px)/10)); height: 2.25rem; }
+}

@@ -507,7 +507,7 @@ el('chat-form').onsubmit=async event=>{
   }finally{chatPending=false;renderChat();}
 };
 function checkProximity(){
-  if(room!==null||chat.open){el('callout').hidden=true;calloutKey=null;return;}
+  if(room!==null||chat.open||p.emote){el('callout').hidden=true;calloutKey=null;return;}
   nearbyResident=null;
   const outfit=Town.outfitId(p);
   let nearest=Math.max(Town.outfits[outfit].reach,Town.outfits[Town.bottomId(p)].reach||0,Town.cleanClothes(s)?34:26);
@@ -768,6 +768,7 @@ function roomAction(index){
   }else showResult();
 }
 function enter(id){
+  delete p.emote;
   propButton.hidden=true;
   room=Number(id);
   if(s.trackedRoom===room)s.trackedRoom=null;
@@ -844,10 +845,102 @@ el('activity-open').onclick=()=>{
   p.target=null;
   townActivity.showModal();
 };
+const wheel=el('emote-wheel');
+const emoteButtons=[];
+let wheelHeld=false,highlight=-1;
+function highlightEmote(i){
+  highlight=i;
+  wheel.style.setProperty('--sector',i<0?'transparent':'#ba542b');
+  wheel.style.setProperty('--start',(i*45-22.5)+'deg');
+  el('emote-name').textContent=Town.emotes[i]||'Emotes';
+  emoteButtons.forEach((button,n)=>button.classList.toggle('selected',i===n));
+}
+function openWheel(held){
+  if(paused||room!==null||p.ending||p.jailed||wheel.open)return;
+  keys.clear();
+  wheelHeld=held;
+  highlightEmote(-1);
+  wheel.showModal();
+  el('emote-cancel').focus({preventScroll:true});
+}
+function finishWheel(index=-1){
+  if(!wheel.open)return;
+  wheelHeld=false;
+  wheel.close();
+  if(Town.emote(s,Town.emotes[index])){
+    guidedRoom=s.trackedRoom=null;
+    el('callout').hidden=true;
+    calloutKey=null;
+  }
+  canvas.focus();
+}
+Town.emotes.forEach((name,i)=>{
+  const button=document.createElement('button');
+  const radians=i*Math.PI/4;
+  button.style.left=(50+35*Math.sin(radians))+'%';
+  button.style.top=(50-35*Math.cos(radians))+'%';
+  button.setAttribute('aria-label',name);
+  button.setAttribute('aria-keyshortcuts',String(i+1));
+  const icon=document.createElement('canvas');
+  icon.width=icon.height=11;
+  icon.setAttribute('aria-hidden','true');
+  drawEmoteIcon(icon.getContext('2d'),name,1,1);
+  button.append(icon,(i+1)+' '+name);
+  button.onfocus=()=>highlightEmote(i);
+  emoteButtons.push(button);
+  wheel.append(button);
+});
+el('emote-open').onclick=()=>openWheel(false);
+el('emote-cancel').onfocus=()=>highlightEmote(-1);
+function wheelIndex(event){
+  const box=wheel.getBoundingClientRect();
+  const dx=event.clientX-box.left-box.width/2,dy=event.clientY-box.top-box.height/2;
+  const radius=Math.hypot(dx,dy)/box.width;
+  if(radius<.18||(!wheelHeld&&radius>.5))return -1;
+  return (Math.round(Math.atan2(dx,-dy)*4/Math.PI)+8)%8;
+}
+window.addEventListener('pointermove',event=>{
+  if(wheel.open)highlightEmote(wheelIndex(event));
+});
+// A touch drag may suppress click entirely or send it to the starting button.
+wheel.onpointerup=event=>{
+  if(event.pointerType==='touch'&&event.isPrimary)finishWheel(wheelIndex(event));
+};
+wheel.onclick=event=>{
+  if(!wheel.open)return;
+  const index=event.detail?wheelIndex(event):emoteButtons.indexOf(event.target.closest('button'));
+  finishWheel(index);
+};
+wheel.oncancel=event=>{event.preventDefault();finishWheel();};
+window.addEventListener('keyup',event=>{
+  if(wheelHeld&&event.key.toLowerCase()==='v'){
+    wheelHeld=false;
+    if(highlight>=0)finishWheel(highlight);
+  }
+});
+window.addEventListener('blur',()=>finishWheel());
 const directions={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]};
 window.addEventListener('keydown',e=>{
+  if(wheel.open){
+    if(e.key==='Enter'||e.key===' '){
+      e.preventDefault();
+      finishWheel(highlight);
+      return;
+    }
+    if(/^[1-8]$/.test(e.key)){e.preventDefault();finishWheel(Number(e.key)-1);}
+    if(e.key.startsWith('Arrow')){
+      e.preventDefault();
+      const offset=['ArrowRight','ArrowDown'].includes(e.key)?1:-1;
+      emoteButtons[highlight<0?0:(highlight+offset+8)%8].focus();
+    }
+    return;
+  }
   if(fightStarted!==null&&e.key==='Escape'){finishArrival();return;}
   if(jail.open||!started||deathStarted!==null||ending.open||localInterviewDialog.open||cutscene.open||closedDoor.open||chat.open||arrivalStarted!==null||el('inventory').open||alarm.open||debugDialog.open||bus.open||el('schedule').open||rumorBook.open||townActivity.open)return;
+  if(e.key.toLowerCase()==='v'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+    openWheel(true);
+    return;
+  }
   if(room===null&&!paused&&e.key.toLowerCase()==='e'&&!e.repeat){
     interact(streetChoice());
     return;
@@ -932,6 +1025,7 @@ function streetChoice(){
 }
 const propButton=el('street-action');
 function interact(item){
+  delete p.emote;
   if(!item||paused||room!==null||p.ending)return;
   keys.clear();
   p.target=null;p.route=[];guidedRoom=null;
@@ -1333,6 +1427,7 @@ function refresh(){
     if(details)el('lease-statement').textContent=details.name+' · '+Math.ceil((lease.until-s.time)/Town.ticksPerDay)+
       ' days left · $'+details.cancelFee+' cancellation fee';
   }else el('lease-statement').hidden=true;
+  el('emote-open').disabled=room!==null||paused;
   el('street-sleep').disabled=room!==null||paused||!Town.canSleep(s);
   const {day,hour,minute}=Town.clock(s);
   el('clock').textContent=(Town.awakeHours(s)>=42?'⚠ '+Town.awakeHours(s)+'h awake · ':'')+'Day '+day+' · '+(hour%12||12)+':'+String(minute).padStart(2,'0')+' '+(hour<12?'AM':'PM');
@@ -1522,7 +1617,7 @@ function frame(now){
       requestAnimationFrame(frame);
       return;
     }
-    if(!paused&&!jail.open&&!chat.open&&!el('inventory').open&&!alarm.open&&!debugDialog.open&&!bus.open&&!el('schedule').open&&!rumorBook.open&&!townActivity.open&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){
+    if(!paused&&!wheel.open&&!jail.open&&!chat.open&&!el('inventory').open&&!alarm.open&&!debugDialog.open&&!bus.open&&!el('schedule').open&&!rumorBook.open&&!townActivity.open&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){
       paintTime+=dt;
       acc+=dt;
       while(acc>=50&&!jail.open&&!bus.open&&deathStarted===null&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){update();acc-=50;}

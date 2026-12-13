@@ -39,6 +39,7 @@
   <div class="hud-panel hud-status"><strong id="clock"></strong><strong id="cash">$69</strong><span id="net-worth"></span></div>
   <nav class="hud-tools" aria-label="Game controls">
     <span class="tool" data-tooltip="Debug (F2)"><button id="debug-open" class="icon-button" aria-label="Debug" hidden>⚙</button></span>
+    <span class="tool" data-tooltip="Emotes (V)"><button id="emote-open" class="icon-button" aria-label="Emotes" aria-keyshortcuts="V" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 6 8 0M9 9v1m6-1v1"/></svg></button></span>
     <span class="tool" data-tooltip="Backpack"><button id="backpack" class="icon-button" aria-label="Backpack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M5 10a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-9zm3 3h8v4H8z"/></svg></button></span>
     <span class="tool" data-tooltip="Schedule"><button id="schedule-open" class="icon-button" aria-label="Schedule"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v4m8-4v4M4 10h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 14h2m4 0h2m-8 3h2"/></svg></button></span>
     <span class="tool" data-tooltip="Rumor notebook"><button id="rumor-open" class="icon-button" aria-label="Rumor notebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M5 5v14M9 7h6m-6 4h6"/></svg></button></span>
@@ -65,6 +66,9 @@
 </div>
 </div>
 </main>
+<dialog id="emote-wheel" aria-label="Choose an emote">
+  <button id="emote-cancel" aria-label="Cancel emote" autofocus><strong id="emote-name">Emotes</strong><small>Cancel</small></button>
+</dialog>
 <dialog id="town-activity" aria-labelledby="town-activity-title">
   <h2 id="town-activity-title">Town activity</h2>
   <ul id="feed"></ul>

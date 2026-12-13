@@ -4,6 +4,8 @@ A browser sandbox about money and who hears things first. Open **index.html** di
 
 You start at the bus stop with $69. Use WASD, arrow keys, or tap to move. The camera follows you around Main Street and the surrounding streets. Walk up to a shop entrance to enter automatically. Press Escape or Back to street to leave. The Fullscreen button expands the game to fill the display when supported.
 
+On the street, hold V, point at an emote and release V. You can also tap V or the smiley button, then pick a slice, press 1–8 or use the arrow keys and Enter. Escape cancels. Nearby residents who can see you dance might join in. Friends are more likely to join.
+
 Start at the Clothes Shop. Pick up a free tee and pants or combine a top with jeans, shorts or a skirt before talking to residents or applying for work. Follow the argument to the Diner and talk to Rosa, the owner, for an interview. Rosa can reply through OpenRouter, or you can use answer choices if chat is unavailable. If she turns you down, wait two periods and ask residents for spare change in the meantime. Buy baggy pants from the Clothes Shop or earn a friend's reference to make a better first impression. Get to know residents over multiple periods to unlock gossip. Work two diner shifts and interview at The Corp. From there, earn promotions, bring evidence and a trusted witness to the Town Hall, and change how the town does business. Reloading starts a new story while keeping each resident’s conversation history in this browser.
 
 Tap a bench to sit, or approach it and press E. Rest restores one energy per game minute, up to five per day. Move to stand. Route 63 has five stops marked in cyan on the minimap. Use Schedule to walk to the nearest one. Walk into a shelter to open the destination menu. You can also tap the shelter or press E at a stop. A ride costs $3–$5 in wallet cash based on distance and drops you outside immediately. The newspaper box shows the headline, and five trees marked with red apples each give one apple per day.
@@ -90,7 +92,7 @@ The server listens on `127.0.0.1:4317`. Put it behind an HTTPS reverse proxy on 
 Set these environment variables for the game process:
 
 - `PUBLIC_ORIGIN` is the exact HTTPS origin, for example `https://play.example.com`, without a trailing slash.
-- `PLAYTEST_PASSWORD` is a private password of at least 16 characters. The browser login username is `player`.
+- `PLAYTEST_PASSWORD` is a private password of at least 16 characters. The browser login username is `gfrkad`.
 - `OPENROUTER_API_KEY` is a server-side key for dialogue and narrator calls. Use a separate project key with a credit limit for playtests.
 
 Point the hostname at the VPS and add a site block to its Caddy configuration:

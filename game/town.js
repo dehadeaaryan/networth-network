@@ -238,6 +238,7 @@ const Town = (() => {
     const p=s.player;
     if(p.jailed||p.ending||energyDepleted(p))return false;
     const x=p.x,y=p.y;
+    delete p.emote;
     p.seated=false;
     const arrived=advance(p,walkPoint(point),speed*walkingFactor(s));
     if(buildings.some(bounds=>insideBuilding(p.x,p.y,bounds))||
@@ -327,6 +328,25 @@ const Town = (() => {
     const newlyOverdue=daysOverdue(s.time)-daysOverdue(previous);
     if(newlyOverdue>0&&p.health>20)p.health=Math.max(20,p.health-2*newlyOverdue);
   }
+  const emotes=['Wave','Dance','Laugh','Heart','Cheer','Shrug','Clap','Cry'];
+  function emote(s,name){
+    const p=s.player;
+    if(!emotes.includes(name)||p.ending||p.jailed||p.energy<=0||p.strike?.until>s.tick)return false;
+    Object.assign(p,{target:null,route:[],walking:false,seated:false});
+    p.emote={name,start:s.tick,end:s.tick+(name==='Dance'?100:48),seen:[]};
+    return true;
+  }
+  function danceAlong(s,a,random=Math.random){
+    const dance=s.player.emote;
+    if(dance?.name!=='Dance'||s.tick<dance.start+6||s.tick>dance.end-22||
+      dance.seen.includes(a.id)||a.plan==='work'||a.social?.hurt||a.social?.cooldown>s.tick||
+      !streetResidents(s).includes(a)||distance(a,s.player)>100||!clearPath(a,s.player))return;
+    dance.seen.push(a.id);
+    if(random()<.35+.15*friendship(s,a)){
+      a.emote={name:'Dance',start:s.tick+2+a.id,end:dance.end};
+      note(s,a.name+' joined your dance.');
+    }
+  }
   const station=16;
   const punchCost=4;
   function inReach(s,a){
@@ -337,6 +357,7 @@ const Town = (() => {
     if(p.ending||p.jailed||s.tick<p.readyAt||!inReach(s,a))return false;
     if(!exert(p,punchCost))return false;
     Object.assign(p,{target:null,route:[],walking:false,seated:false,readyAt:s.tick+20});
+    delete p.emote;delete a.emote;
     p.strike={x:a.x,y:a.y,until:s.tick+7};
     const memory=a.social??={};
     Object.assign(memory,{hurt:true,reference:false,cooldown:s.tick+60});
@@ -393,6 +414,7 @@ const Town = (() => {
     s.tick++;
     if(updateClock)advanceClock(s,clockRate);
     const p=s.player;
+    if(p.emote&&(p.emote.end<=s.tick||p.target||p.seated||!updateClock))delete p.emote;
     if(updateClock&&p.seated&&!p.target&&!p.ending&&p.energy<100){
       const day=clock(s).day;
       if(p.restDay!==day){p.restDay=day;p.restGains=0;p.restTicks=0;}
@@ -418,6 +440,9 @@ const Town = (() => {
         }
         continue;
       }
+      if(a.emote?.end<=s.tick)delete a.emote;
+      if(!a.emote&&p.emote)danceAlong(s,a);
+      if(a.emote)continue;
       if(a.approachUntil>s.tick&&clearPath(a,s.player)){
         if(distance(a,s.player)>18)advance(a,s.player,1.15);
         continue;
@@ -1514,6 +1539,6 @@ const Town = (() => {
     note(s,'You earned $'+pay+' at '+places[room].name+'.');
     return 'Work complete. +$'+money(pay);
   }
-  return {create,station,punchCost,inReach,punch,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
+  return {create,emotes,emote,station,punchCost,inReach,punch,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
 })();
 if(typeof module!=='undefined')module.exports=Town;

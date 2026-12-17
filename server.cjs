@@ -2,7 +2,8 @@
 const http=require('node:http');
 const fs=require('node:fs/promises');
 const path=require('node:path');
-const {createHash,timingSafeEqual}=require('node:crypto');
+const {accounts}=require('./accounts.cjs');
+const {attachLive}=require('./live.cjs');
 const {OPENROUTER_API_KEY:key}=process.env;
 const chatModel=process.env.OPENROUTER_CHAT_MODEL||'google/gemini-3.1-flash-lite';
 const town=require('./game/town.js');
@@ -10,66 +11,138 @@ const socialChat=require('./game/social.js');
 const residents=town.create().people;
 let chatting=false,lastChat=-Infinity;
 const port=Number(process.env.PORT||4317);
-const preview=process.env.HTTP_PREVIEW==='1';
 const configuredOrigin=process.env.PUBLIC_ORIGIN;
 const publicOrigin=configuredOrigin?new URL(configuredOrigin):null;
-const protocol=preview?'http:':'https:';
-if((preview&&!publicOrigin)||(publicOrigin&&(publicOrigin.protocol!==protocol||publicOrigin.origin!==configuredOrigin))){
-  throw new Error('PUBLIC_ORIGIN must be an exact '+protocol+' origin without a trailing slash or path.');
-}
-if(preview&&key&&process.env.HTTP_PREVIEW_ALLOW_AI!=='1'){
-  throw new Error('Remove OPENROUTER_API_KEY or set HTTP_PREVIEW_ALLOW_AI=1 behind a restricted proxy.');
+if(publicOrigin&&(publicOrigin.protocol!=='https:'||publicOrigin.origin!==configuredOrigin)){
+  throw new Error('PUBLIC_ORIGIN must be an exact HTTPS origin without a trailing slash or path.');
 }
 const bindHost=process.env.HOST||'127.0.0.1';
 if(bindHost!=='127.0.0.1'&&!publicOrigin)throw new Error('Set PUBLIC_ORIGIN before listening outside loopback.');
-const playtestPassword=process.env.PLAYTEST_PASSWORD;
-if(publicOrigin&&!preview&&(!playtestPassword||playtestPassword.length<16)){
-  throw new Error('Hosted playtests require a PLAYTEST_PASSWORD of at least 16 characters.');
-}
-function digest(value){return createHash('sha256').update(value).digest();}
-const expectedAuth=publicOrigin&&!preview?digest('gfrkad:'+playtestPassword):null;
-function authenticated(header){
-  if(!header?.startsWith('Basic '))return false;
-  const credentials=Buffer.from(header.slice(6),'base64');
-  return timingSafeEqual(digest(credentials),expectedAuth);
-}
-const files=new Map([['/','index.html'],...['style.css','play.js','draw.js','town.js','social.js'].map(f=>['/game/'+f,'game/'+f])]);
+const files=new Map([['/','index.html'],...['style.css','login.js','online.js','play.js','draw.js','town.js','social.js'].map(f=>['/game/'+f,'game/'+f])]);
 files.set('/game/fonts/figtree-latin-wght-normal.woff2','game/fonts/figtree-latin-wght-normal.woff2');
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
-const server=http.createServer(async(req,res)=>{
-  try{
-    if(req.method==='GET'&&req.url==='/healthz')return json(res,200,{ok:true});
+async function createServer(db){
+  const auth=await accounts(db,!!publicOrigin);
+  function validHost(req){
     const host=req.headers.host;
-    const local=host==='127.0.0.1:'+port||host==='localhost:'+port;
-    if(publicOrigin?host!==publicOrigin.host:!local)return json(res,403,{});
-    if(expectedAuth&&!authenticated(req.headers.authorization)){
-      res.writeHead(401,{'WWW-Authenticate':'Basic realm="Networth Network Playtest"','Cache-Control':'no-store'});
-      return res.end('Sign in to play Networth Network.');
+    return publicOrigin?host===publicOrigin.host:host==='127.0.0.1:'+port||host==='localhost:'+port;
+  }
+  const allowed=req=>validHost(req)&&req.headers.origin===(publicOrigin?.origin||'http://'+req.headers.host);
+  const server=http.createServer(async(req,res)=>{
+    try{
+      if(req.method==='GET'&&req.url==='/healthz'){await db.query('SELECT 1');return json(res,200,{ok:true});}
+      if(!validHost(req))return json(res,403,{});
+      res.setHeader('X-Content-Type-Options','nosniff');
+      res.setHeader('X-Frame-Options','DENY');
+      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' "+(publicOrigin?'wss://'+publicOrigin.host:'ws://'+req.headers.host)+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+      if(req.method==='POST'&&['/api/login','/api/logout'].includes(req.url)){
+        if(!allowed(req)||req.headers['content-type']!=='application/json')return json(res,403,{});
+        let size=0;
+        const chunks=[];
+        for await(const chunk of req){
+          if((size+=chunk.length)>2048)return json(res,413,{});
+          chunks.push(chunk);
+        }
+        const status=await auth.submit(req,res,JSON.parse(Buffer.concat(chunks).toString()));
+        if(status===200)closeSession(req);
+        return json(res,status,{ok:status===200});
+      }
+      const asset=req.method==='GET'&&['/game/login.js','/game/style.css','/game/fonts/figtree-latin-wght-normal.woff2'].includes(req.url);
+      const player=asset?null:await auth.user(req);
+      if(!asset&&!player){
+        if(req.method!=='GET'||req.url!=='/')return json(res,401,{});
+        const html=await fs.readFile(path.join(__dirname,'login.html'));
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+        return res.end(html);
+      }
+      if(req.method==='GET' && req.url==='/api/status')return json(res,200,{chat:Boolean(key)});
+      if(req.method==='GET' && files.has(req.url)){
+        const file=files.get(req.url);
+        let data=await fs.readFile(path.join(__dirname,file));
+        if(file==='index.html')data=data.toString().replace('data-account=""','data-account="'+player.username+'"');
+        const mediaTypes={js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',html:'text/html; charset=utf-8',woff2:'font/woff2'};
+        res.writeHead(200,{'Content-Type':mediaTypes[path.extname(file).slice(1)],'Cache-Control':'no-store'});
+        return res.end(data);
+      }
+      if(req.method!=='POST'||!['/api/chat','/api/narrate'].includes(req.url))return json(res,404,{});
+      if(!allowed(req)||req.headers['content-type']!=='application/json')return json(res,403,{});
+      if(!key)return json(res,503,{});
+      const chunks=[];
+      let size=0;
+      for await(const chunk of req){
+        size+=chunk.length;
+        if(size>80000)return json(res,413,{});
+        chunks.push(chunk);
+      }
+      const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if(req.url==='/api/narrate')return await narrate(res,input);
+      await chat(res,input);
+    }catch(error){json(res,error instanceof SyntaxError?400:502,{});}
+  });
+  const closeSession=attachLive(server,db,auth,allowed);
+  return server;
+}
+async function provisionPlayer(db){
+  const [name]=process.argv.slice(3);
+  if(!name||process.argv.length!==4)throw new Error('Usage: npm run player -- username');
+  const auth=await accounts(db,false);
+  const {createInterface}=require('node:readline/promises');
+  const {Writable}=require('node:stream');
+  const terminal=createInterface({input:process.stdin,output:new Writable({write(chunk,encoding,done){done();}}),terminal:!!process.stdin.isTTY});
+  try{
+    process.stderr.write('New password (hidden, 12–128 characters): ');
+    const password=await terminal.question('');
+    await auth.provision(name,password);
+    console.log('\nPlayer login ready.');
+  }finally{terminal.close();}
+}
+async function start(){
+  const connectionString=process.env.DATABASE_URL;
+  const local=!connectionString&&!publicOrigin&&bindHost==='127.0.0.1'&&process.env.NODE_ENV!=='production';
+  if(!connectionString&&!local)throw new Error('Set DATABASE_URL for hosted or production mode.');
+  let db;
+  if(local){
+    const dir=path.join(__dirname,'.local-db');
+    await fs.mkdir(dir,{recursive:true,mode:0o700});
+    db=new (require('@electric-sql/pglite').PGlite)(dir);
+    console.log('Using embedded PostgreSQL in .local-db');
+  }else{
+    db=new (require('pg').Pool)({connectionString,connectionTimeoutMillis:5000});
+    db.on('error',()=>console.error('Database connection interrupted.'));
+  }
+  const close=()=>local?db.close():db.end();
+  if(process.argv[2]==='player'){
+    try{await provisionPlayer(db);}finally{await close();}
+    return;
+  }
+  try{
+    const server=await createServer(db);
+    await new Promise((resolve,reject)=>{
+      server.once('error',reject);
+      server.listen(port,bindHost,resolve);
+    });
+    console.log('Networth Network listening on '+(publicOrigin?.origin||'http://'+bindHost+':'+port));
+    if(local){
+      let stopping=false;
+      const stop=async()=>{
+        if(stopping)return;
+        stopping=true;
+        server.close();
+        await close();
+        process.exit(0);
+      };
+      process.on('SIGINT',stop);
+      process.on('SIGTERM',stop);
     }
-    if(req.method==='GET' && req.url==='/api/status')return json(res,200,{chat:Boolean(key)});
-    if(req.method==='GET' && files.has(req.url)){
-      const file=files.get(req.url);
-      const data=await fs.readFile(path.join(__dirname,file));
-      const mediaTypes={js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',html:'text/html; charset=utf-8',woff2:'font/woff2'};
-      res.writeHead(200,{'Content-Type':mediaTypes[path.extname(file).slice(1)],'Cache-Control':'no-cache'});
-      return res.end(data);
-    }
-    if(req.method!=='POST'||!['/api/chat','/api/narrate'].includes(req.url))return json(res,404,{});
-    if(req.headers.origin!==(publicOrigin?.origin||'http://'+host) || req.headers['content-type']!=='application/json')return json(res,403,{});
-    if(!key)return json(res,503,{});
-    const chunks=[];
-    let size=0;
-    for await(const chunk of req){
-      size+=chunk.length;
-      if(size>80000)return json(res,413,{});
-      chunks.push(chunk);
-    }
-    const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if(req.url==='/api/narrate')return await narrate(res,input);
-    await chat(res,input);
-  }catch(error){json(res,error instanceof SyntaxError?400:502,{});}
+  }catch(error){
+    await close();
+    throw error;
+  }
+}
+if(require.main===module)start().catch(error=>{
+  console.error('Startup failed:',error.code||error.message);
+  process.exitCode=1;
 });
-if(require.main===module)server.listen(port,bindHost,()=>console.log('Networth Network listening on '+bindHost+':'+port));
 
 // Gossip and the dialogue prompt must use the same validated clothing.
 function chatContext(input){
@@ -84,7 +157,7 @@ function chatContext(input){
     [top,bottom].map(id=>town.outfits[id].name.toLowerCase()).join(' and ');
   return {context,outfit};
 }
-module.exports={chatContext};
+module.exports={chatContext,createServer};
 
 async function chat(res,input){
   const interview=input?.interview===true;

@@ -848,3 +848,64 @@ dialog h2 { font-size: 1.25rem; line-height: 1.2; }
   .hud-tools { gap: 3px; }
   .hud-tools .tool .icon-button { width: min(2.45rem, calc((100vw - 50px)/10)); height: 2.25rem; }
 }
+
+#police-lights {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  overflow: hidden;
+}
+#police-lights::before, #police-lights::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  color: #ff213d;
+  background: radial-gradient(ellipse 14% 95% at left center,currentColor,transparent),
+    linear-gradient(to right,currentColor,transparent 70%) top left / 80% 3px no-repeat,
+    linear-gradient(to right,currentColor,transparent 70%) bottom left / 80% 3px no-repeat;
+  opacity: .55;
+}
+#police-lights::after { transform: rotate(180deg); color: #2089ff; }
+@media (prefers-reduced-motion: no-preference) {
+  #police-lights::before, #police-lights::after { animation: siren 1.6s ease-in-out infinite; }
+  #police-lights::after { animation-delay: -.8s; }
+}
+@keyframes siren { 0%,100% { opacity: .12; } 50% { opacity: .82; } }
+
+.login {
+  min-height: 100dvh;
+  padding: 22px 16px;
+  display: grid;
+  place-items: center;
+  color: #fff4dc;
+  background:
+    radial-gradient(ellipse at 20% 0%,#9ab07855,transparent 48%),
+    radial-gradient(ellipse at 95% 95%,#dc623e42,transparent 46%),#152e2b;
+}
+#login {
+  width: min(400px,100%);
+  padding: clamp(20px,5vw,36px);
+  background: #211c19;
+  border: 1px solid #f5d8a540;
+  border-radius: 24px;
+  box-shadow: 0 22px 60px #0005;
+}
+#login h1 { font-size: 2.15rem; margin-bottom: 24px; }
+#login h2 { font-size: 1.2rem; }
+#login label { display: block; margin: 16px 0; font-weight: 700; }
+#login input, #login button { display: block; width: 100%; margin-top: 8px; min-height: 46px; }
+#login input { background: #342f2a; border: 1px solid #fff5; color: white; padding: 10px; border-radius: 10px; font: inherit; }
+#login p { color: #ffdbad; font-size: .92rem; }
+#login button[type="submit"] { background: var(--accent); color: #241c17; margin-top: 18px; }
+#logout { color: #ffeaca; }
+#logout { position: absolute; z-index: 8; right: 14px; top: 14px; background: #211c19ef; }
+main:not(.arriving) #logout { top: 45%; right: 50%; transform: translateX(50%); }
+.modes { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; width: min(100%,480px); }
+#landing #online:not([hidden]) + #play { background: #24493f; color: #fff4dc; border-color: #c5dbc8; box-shadow: 0 4px #12312c,0 10px 24px #0005; }
+#mode-status { flex-basis: 100%; font-weight: 700; text-shadow: 0 1px 4px black; }
+#mode-status:empty { display: none; }
+#disconnected a { color: inherit; display: block; margin-top: 1rem; }
+@media (max-width: 530px) {
+  #landing .modes button { width: min(45%,200px); font-size: 1rem; padding: 8px; }
+}

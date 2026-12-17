@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Networth Network</title><link rel="stylesheet" href="/game/style.css">
+<body class="login">
+<form id="login" method="post">
+  <div class="route-sign">Route 63 &nbsp;·&nbsp; Downtown</div>
+  <h1>Networth Network<span>.</span></h1>
+  <h2>Sign in</h2>
+  <label>Username<input required type="text" name="username" pattern="[A-Za-z0-9_]{3,20}" autocomplete="username" maxlength="20" autocapitalize="none" spellcheck="false"></label>
+  <label>Password<input required name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128"></label>
+  <p role="status" aria-live="polite"></p>
+  <button type="submit">Sign in</button>
+</form>
+<script src="/game/login.js"></script>
+</body></html>

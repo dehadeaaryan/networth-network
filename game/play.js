@@ -32,7 +32,59 @@ el('theme').onclick=()=>{
   applyTheme();
   try{localStorage.setItem('networth-theme',dark?'dark':'light');}catch{}
 };
+const account=document.documentElement.dataset.account;
+let live=null;
+const logout=el('logout');
+if(account){
+  logout.hidden=false;
+  logout.textContent=account+' · Sign out';
+  logout.onclick=async()=>{
+    live?.save();
+    try{
+      const result=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(result.ok){location.replace('/');return;}
+    }catch{}
+    logout.textContent='Retry sign out';
+  };
+  el('online').hidden=false;
+  el('mode-status').textContent='Online · Shared clock and saved progress';
+  el('online').onclick=()=>{
+    el('play').disabled=el('online').disabled=true;
+    el('mode-status').textContent='Joining Main Street…';
+    live=connectTown(save=>{
+      if(save?.state?.player&&!save.state.player.ending){
+        s=save.state;
+        p=s.player;
+        actors=[...s.people,p];
+        for(const a of actors){a.prevX=a.x;a.prevY=a.y;}
+        s.realMs=performance.now();
+        if(s.officer)s.officer.until=s.realMs+Math.max(0,save.chaseUntil-live.elapsed());
+      }
+      Town.joinWorld(s,live.elapsed(),live.seed,!!save);
+      el('debug-open').hidden=true;
+      el('backpack-alarm').hidden=true;
+      el('play').onclick();
+      if(save){
+        arrival.hidden=true;
+        finishArrival();
+      }
+    },replaced=>{
+      if(!started){
+        el('mode-status').textContent='Could not connect. Reload to sign in again or play Solo.';
+        el('play').disabled=false;
+        live=null;
+        return;
+      }
+      paused=true;
+      el('disconnect-message').textContent=replaced?'This account joined on another device.':'Reconnect to resume from your last online save.';
+      el('disconnected').showModal();
+    });
+  };
+}
+el('disconnected').oncancel=e=>e.preventDefault();
+window.addEventListener('pageshow',event=>{if(event.persisted&&account)location.reload();});
 el('play').onclick=()=>{
+  logout.hidden=true;
   started=true;
   el('landing').hidden=true;
   arrivalStarted=performance.now();
@@ -45,7 +97,12 @@ const keys=new Set();
 let p=s.player;
 let paused=false,last=0,acc=0;
 function updatePauseIcon(){setIcon('pause',paused?'▶':'⏸',paused?'Resume':'Pause',paused);}
-function toggle(){paused=!paused;keys.clear();updatePauseIcon();}
+function toggle(){
+  paused=!paused;
+  logout.hidden=!account||!paused;
+  if(paused&&s.online)showActivity('Controls paused. Town time keeps moving.');
+  keys.clear();updatePauseIcon();
+}
 updatePauseIcon();
 el('pause').onclick=toggle;
 const {laundry,temp,weights,cardio,stock,delivery,technique,workshop,tuition,study,socialize,shifts,checkup,scuffle}=Town.balance;
@@ -108,7 +165,7 @@ function availableActions(){
     if(!Town.rumorNotebook(s).some(report=>report.source==='Rosa'))dinerActions.push(5);
     return [...dinerActions,...Town.dinerMeals.map((_,index)=>index+6)];
   }
-  if(room===5)return [Town.leaseActions.shower,...(p.lease?[Town.leaseActions.sleep,Town.leaseActions.cancel,Town.leaseActions.alarm]:Town.roomsForRent.map((_,index)=>index))];
+  if(room===5)return [Town.leaseActions.shower,...(p.lease?[Town.leaseActions.sleep,Town.leaseActions.cancel,...(s.online?[]:[Town.leaseActions.alarm])]:Town.roomsForRent.map((_,index)=>index))];
   if(room===6&&p.ordinance)return p.rank===4?[]:[2];
   if(room===6)return [0];
   if(room===10)return [0,...(p.evidence?[]:[1]),...(p.published?[]:[2])];
@@ -229,6 +286,7 @@ function renderActions(){
       room===0&&index>=6?mealLabel({...Town.dinerMeals[index-6],energy:Town.foodGain(s,Town.dinerMeals[index-6])}):
       room===3&&index===1?jobLabel('Unload delivery',{...delivery,energy:Town.workEnergy(s,3,1,delivery.energy)}):
       room===12&&index===1?jobLabel('Start booked assignment',{...temp,energy:Town.workEnergy(s,12,1,temp.energy)}):
+      s.online&&room===5&&index===Town.leaseActions.sleep?(Town.night(s)?'Sleep · 60 seconds':'Nap · 20 seconds / up to +40 energy'):
       room===5&&index===Town.leaseActions.shower?'Take a shower · '+(p.lease?'Included':Town.showerPrice(s)?'$'+Town.showerPrice(s):'Emergency shower, free')+' / '+Town.balance.shower.minutes+' min':
       room===11&&index===0&&Town.hygiene(s).clothes===2&&p.cash<laundry.price?'Emergency wash · Free / 40 min':
       room===11&&index===1?'Catch up with '+Town.laundryRegular(s).name+' · 2 energy / 15 min':
@@ -273,7 +331,7 @@ function residentMemory(id){
   if(!conversations.has(id)){
     let history=[];
     try{
-      const saved=JSON.parse(localStorage.getItem('networth-resident-'+id)||'[]');
+      const saved=JSON.parse(localStorage.getItem('networth-resident-'+account+'-'+(s.online?'online':'solo')+'-'+id)||'[]');
       if(Array.isArray(saved)&&saved.length%2===0&&saved.every((turn,index)=>
         turn?.role===(index%2?'assistant':'user')&&typeof turn.content==='string'&&
         turn.content.trim()&&turn.content.length<=500)){
@@ -287,7 +345,7 @@ function residentMemory(id){
 function remember(id,turns){
   const memory=turns.slice(-memoryTurns);
   conversations.set(id,memory);
-  try{localStorage.setItem('networth-resident-'+id,JSON.stringify(memory.filter(turn=>!turn.social)));}catch{}
+  try{localStorage.setItem('networth-resident-'+account+'-'+(s.online?'online':'solo')+'-'+id,JSON.stringify(memory.filter(turn=>!turn.social)));}catch{}
 }
 const chat=el('chat');
 function showChat(resident){
@@ -551,9 +609,10 @@ function positionCallout(alpha){
   bubble.style.transform='translate('+Math.round(Math.max(4,Math.min(stage.clientWidth-width-4,left)))+
     'px,'+Math.round(Math.max(4,Math.min(stage.clientHeight-height-4,top)))+'px)';
 }
-el('punch').onclick=()=>{
-  if(paused||room!==null||!nearbyResident)return;
-  if(Town.punch(s,nearbyResident)){
+el('punch').onclick=()=>throwPunch(nearbyResident);
+function throwPunch(target){
+  if(paused||room!==null||!target)return;
+  if(Town.punch(s,target)){
     keys.clear();
     guidedRoom=s.trackedRoom=null;
     showActivity(s.log[0]);
@@ -561,7 +620,7 @@ el('punch').onclick=()=>{
   }
   refresh();
   canvas.focus();
-};
+}
 const jail=el('jail');
 jail.addEventListener('cancel',event=>event.preventDefault());
 function showJail(){
@@ -622,7 +681,7 @@ el('interview-close').onclick=()=>localInterviewDialog.close();
 function acceptOpening(){
   if(!Town.reserveOpening(s))return;
   el('chat-input').disabled=true;
-  showRoomSpeech('Rosa: See you at 8 tomorrow morning. Remember to set your alarm.');
+  showRoomSpeech(s.online?'Rosa: See you tomorrow at 8 AM town time.':'Rosa: See you at 8 tomorrow morning. Remember to set your alarm.');
   renderActions();
   renderChat();
   refresh();
@@ -763,6 +822,7 @@ function roomAction(index){
     }
     refresh();
   }
+  if(s.rest){animateActivity('sleep',previousTime,showResult);return;}
   if(kind&&(s.time!==previousTime||p.energy!==previousEnergy||p.cash!==previousCash)){
     animateActivity(kind,previousTime,showResult);
   }else showResult();
@@ -936,7 +996,13 @@ window.addEventListener('keydown',e=>{
     return;
   }
   if(fightStarted!==null&&e.key==='Escape'){finishArrival();return;}
-  if(jail.open||!started||deathStarted!==null||ending.open||localInterviewDialog.open||cutscene.open||closedDoor.open||chat.open||arrivalStarted!==null||el('inventory').open||alarm.open||debugDialog.open||bus.open||el('schedule').open||rumorBook.open||townActivity.open)return;
+  if(el('disconnected').open||jail.open||!started||deathStarted!==null||ending.open||localInterviewDialog.open||cutscene.open||closedDoor.open||chat.open||arrivalStarted!==null||el('inventory').open||alarm.open||debugDialog.open||bus.open||el('schedule').open||rumorBook.open||townActivity.open)return;
+  if(room===null&&!paused&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!e.target?.matches?.('input,textarea,select,[contenteditable]')){
+    e.preventDefault();
+    const target=Town.streetResidents(s).filter(a=>Town.inReach(s,a)).sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];
+    throwPunch(target);
+    return;
+  }
   if(e.key.toLowerCase()==='v'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
     openWheel(true);
     return;
@@ -946,7 +1012,7 @@ window.addEventListener('keydown',e=>{
     return;
   }
   if(e.target?.tagName==='INPUT'&&e.key!=='Escape')return;
-  if(e.key==='F2'){e.preventDefault();el('debug-open').hidden=false;openDebug();return;}
+  if(!s.online&&e.key==='F2'){e.preventDefault();el('debug-open').hidden=false;openDebug();return;}
   if(e.key==='Escape'&&room!==null){leave();return;}
   if(room===null&&Object.hasOwn(directions,e.key)){e.preventDefault();guidedRoom=null;s.trackedRoom=null;keys.add(e.key);}
 });
@@ -1076,6 +1142,7 @@ for(const name of ['energy','food','health','charisma','intelligence','strength'
 }
 function renderBackpack(){
   const items=['Awake · '+Town.awakeHours(s)+' h','Food energy left · '+(30-p.foodEnergy)+'/30','Sleep 4 h to reset both. Lose 5 health at 48 h awake and every 6 h after.','Wallet · $'+Town.money(p.cash),'Alarm · '+(Number.isInteger(p.alarm)?showAlarmTime(p.alarm):'off')];
+  if(s.online){items.pop();items[2]='Sleep from 10 PM to 6 AM to reset both. One daytime nap restores up to 40 energy.';}
   const status=Town.hygiene(s);
   items.push('Food · '+foodDisplay()+'% · '+foodTime()+' left · Walking speed '+Math.round(100*Town.walkingFactor(s))+'%',
     (p.lastMeal?'Last ate '+Math.floor(Town.hoursSinceFood(s))+' h ago. ':'')+'At empty, lose 10 health and another 10 every 6 h. Sports drinks only restore energy.',
@@ -1165,7 +1232,7 @@ el('street-sleep').onclick=()=>{
     showActivity(message,3000);
     refresh();
   }
-  if(s.time!==previousTime)animateActivity('sleep',previousTime,showResult);
+  if(s.rest||s.time!==previousTime)animateActivity('sleep',previousTime,showResult);
   else showResult();
 };
 const debugDialog=el('debug');
@@ -1281,6 +1348,7 @@ function startDeath(){
 }
 function restartRun(){
   s=Town.create();
+  if(live)Town.joinWorld(s,live.elapsed(),live.seed);
   p=s.player;
   actors=[...s.people,p];
   for(const actor of actors){actor.prevX=actor.x;actor.prevY=actor.y;}
@@ -1290,6 +1358,7 @@ function restartRun(){
   interviewing=dinerInterview=shiftOffer=conversationEnded=narratorPending=false;
   conversations.clear();
   paused=false;
+  logout.hidden=true;
   updatePauseIcon();
   paintTime=acc=0;
   showActivity('');
@@ -1323,7 +1392,7 @@ function showEnding(){
   ending.showModal();
 }
 ending.addEventListener('cancel',event=>event.preventDefault());
-el('play-again').onclick=()=>location.reload();
+el('play-again').onclick=()=>{live?.save();location.reload();};
 function routeToRoom(destination){
   if(destination===null||paused)return;
   s.trackedRoom=destination;
@@ -1391,7 +1460,7 @@ function refresh(){
   const hygiene=Town.hygiene(s);
   const food=Town.foodPercent(s);
   const warnings=[];
-  if(s.officer)warnings.push('Wanted for fighting · Police in pursuit');
+  if(s.officer)warnings.push('Police in pursuit · '+Math.max(0,Math.ceil((s.officer.until-s.realMs)/1000))+'s');
   if(food<=0)warnings.push('Food empty. Eat now to stop losing health.');
   else if(food<30)warnings.push('Food left · '+foodTime()+' · Walking speed '+Math.round(100*Town.walkingFactor(s))+'%');
   if(p.energy<10)warnings.push('Rest or eat now. At zero energy you die.');
@@ -1430,7 +1499,12 @@ function refresh(){
   el('emote-open').disabled=room!==null||paused;
   el('street-sleep').disabled=room!==null||paused||!Town.canSleep(s);
   const {day,hour,minute}=Town.clock(s);
-  el('clock').textContent=(Town.awakeHours(s)>=42?'⚠ '+Town.awakeHours(s)+'h awake · ':'')+'Day '+day+' · '+(hour%12||12)+':'+String(minute).padStart(2,'0')+' '+(hour<12?'AM':'PM');
+  if(s.online){
+    const label=Town.night(s)?'Sleep outside · 60 seconds':'Nap outside · 20 seconds, once daily';
+    el('street-sleep').parentElement.dataset.tooltip=label+' · −3 health';
+    el('street-sleep').setAttribute('aria-label',label);
+  }
+  el('clock').textContent=(s.online?'Online · ':'')+(Town.awakeHours(s)>=42?'⚠ '+Town.awakeHours(s)+'h awake · ':'')+'Day '+day+' · '+(hour%12||12)+':'+String(minute).padStart(2,'0')+' '+(hour<12?'AM':'PM');
   el('shift').textContent=p.victory?'You run The Corp':['New in town','Diner cook','Corp clerk','Corp manager','Corp CEO'][p.rank];
   const objective=Town.objective(s);
   s.objectiveRoom=objective.room;
@@ -1543,6 +1617,12 @@ function showClosedDoor(id){
   el('closed-door-title').textContent=Town.places[id].name+' is closed';
   const roomId=Number(id);
   const wait=Town.openingWait(s,roomId);
+  if(s.online){
+    el('closed-door-hours').textContent='Opens '+(wait.tomorrow?'tomorrow ':'')+'at '+hour+' on the shared clock.';
+    el('wait-opening').hidden=el('confirm-opening').hidden=true;
+    closedDoor.showModal();
+    return;
+  }
   const preview=structuredClone(s);
   Town.waitForOpening(preview,roomId);
   const cost=p.health-preview.player.health;
@@ -1574,10 +1654,48 @@ for(const resident of landing.people){
   resident.prevX=resident.x;
   resident.prevY=resident.y;
 }
+function onlineFrame(){
+  const before=Town.clock(s);
+  const rest=s.rest;
+  Town.syncWorld(s,live.elapsed());
+  const now=Town.clock(s);
+  if(p.ending){
+    for(const d of document.querySelectorAll('dialog[open]'))d.close();
+    activityScene=null;
+    refresh();
+    return;
+  }
+  if(p.jailed){
+    const remaining=Math.ceil((p.releaseAt-s.time)*1440/Town.ticksPerDay);
+    el('serve').disabled=remaining>0;
+    el('serve').textContent=remaining>0?'Release in '+remaining+' town minutes':'Leave jail';
+  }
+  if(rest&&!s.rest&&activityScene?.kind==='sleep'){
+    activityScene=null;
+    cutscene.close();
+    showActivity(s.log[0]);
+    if(room!==null){showRoomSpeech(s.log[0]);renderActions();}
+    refresh();
+  }
+  if(before.minute!==now.minute||before.hour!==now.hour||before.day!==now.day){
+    if(before.hour!==now.hour&&room!==null)renderActions();
+    if(closedDoor.open&&Town.isOpen(s,Number(lastDoor)))closedDoor.close();
+    refresh();
+  }
+}
 function frame(now){
+  if(s.online&&!el('disconnected').open&&!p.ending&&deathStarted===null)onlineFrame();
+  s.realMs=now;
+  if(Town.expireChase(s)){
+    showActivity(s.log[0]);
+    if(room===Town.station)renderActions();
+    refresh();
+  }
+  el('police-lights').hidden=!s.officer||!!p.ending;
   if(activityExpires&&now>=activityExpires)showActivity('');
   const dt=Math.min(100,now-(last||now));
   last=now;
+  if(el('disconnected').open)return;
   if(!started){
     acc+=dt;
     while(acc>=50){
@@ -1604,8 +1722,9 @@ function frame(now){
   }else{
     if(activityScene){
       const scene=activityScene;
-      const progress=Math.max(0,Math.min(1,(now-scene.start)/scene.duration));
-      const time=scene.previousTime+(s.time-scene.previousTime)*progress;
+      const progress=s.rest?Math.max(0,1-(s.rest.end-s.elapsed)/(s.rest.nap?20000:60000)):Math.max(0,Math.min(1,(now-scene.start)/scene.duration));
+      if(s.rest)el('cutscene-title').textContent=(s.rest.nap?'Napping':'Sleeping')+' · '+Math.ceil((s.rest.end-s.elapsed)/1000)+'s';
+      const time=s.online?s.time:scene.previousTime+(s.time-scene.previousTime)*progress;
       if(room===null)draw(s,paintTime,acc/50,time);
       else paintInterior(now);
       drawActivity(el('cutscene-art'),scene.kind,progress,Town.outfitId(p));

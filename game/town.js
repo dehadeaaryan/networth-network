@@ -37,7 +37,7 @@ const Town = (() => {
   }
   function waitForOpening(s,room){
     const wait=openingWait(s,room);
-    if(!wait||s.player.ending)return false;
+    if(s.online||!wait||s.player.ending)return false;
     s.player.target=null;
     advanceClock(s,wait.ticks);
     if(!s.player.ending)advancePeriod(s);
@@ -279,11 +279,75 @@ const Town = (() => {
     else if(p.health<=0)p.ending='health';
     if(p.ending)p.health=0;
   }
+  // Milliseconds since the shared 8 AM opening. 14 hours to dusk,
+  // 8 faster hours overnight, then 2 hours back to 8 AM.
+  function worldTime(ms){
+    const phase=ms%2400000;
+    return Math.floor(ms/2400000)*ticksPerDay+Math.floor(
+      Math.min(phase,1680000)*.6+Math.max(0,Math.min(480000,phase-1680000))*1.2+
+      Math.max(0,phase-2160000)*.6);
+  }
+  function joinWorld(s,ms,seed,resuming=false){
+    const time=worldTime(ms),p=s.player;
+    const gap=Math.max(0,time-s.time);
+    s.online=true;
+    s.marketSeed=seed;
+    if(!resuming){
+      s.time=time;
+      p.lastMeal=p.showeredAt=p.washedAt=p.checkupAt=time;
+    }else{
+      // Hunger and wakefulness stop offline. Town commitments still expire.
+      p.lastMeal+=gap;
+      if(p.lease){
+        const rest=Math.max(0,Math.min(p.lease.until,time)-s.time);
+        const ceiling=roomsForRent[p.lease.room].recovery;
+        p.energy=Math.max(p.energy,Math.min(ceiling,p.energy+Math.floor(rest/(5*ticksPerMinute))));
+        if(rest>=240*ticksPerMinute){p.awakeTicks=0;p.foodEnergy=0;}
+      }
+      applyTime(s,gap,true,true);
+    }
+    s.elapsed=ms;
+  }
+  function syncWorld(s,ms){
+    if(!s.online||ms<s.elapsed||s.player.ending)return;
+    const rest=s.rest,p=s.player;
+    s.elapsed=ms;
+    if(rest){
+      applyTime(s,Math.max(0,worldTime(Math.min(ms,rest.end))-s.time),true);
+      if(ms<rest.end)return;
+      delete s.rest;
+      if(p.ending)return;
+      p.energy=Math.max(p.energy,rest.energy);
+      if(rest.nap)p.napDay=rest.day;
+      else{p.awakeTicks=0;p.foodEnergy=0;}
+      if(rest.outside)p.health=Math.max(0,p.health-3);
+      survival(s);
+      note(s,(rest.nap?'Nap complete.':'You woke up.')+' Energy '+p.energy+'%.'+(rest.outside?' Sleeping outside cost 3 health.':''));
+    }
+    applyTime(s,Math.max(0,worldTime(ms)-s.time));
+  }
+  function night(s){
+    const {hour}=clock(s);
+    return hour>=22||hour<6;
+  }
   function advanceClock(s,ticks,sleeping=false){
+    if(!s.online)applyTime(s,ticks,sleeping);
+  }
+  function applyTime(s,ticks,sleeping=false,offline=false){
+    if(!ticks)return;
     const p=s.player;
     const previous=s.time;
     const previousDay=clock(s).day;
     s.time+=ticks;
+    if(s.online&&!offline&&!sleeping&&p.seated&&p.energy<100){
+      const day=clock(s).day;
+      if(p.restDay!==day){p.restDay=day;p.restGains=0;p.restTicks=0;}
+      p.restTicks+=ticks;
+      const gain=Math.min(5-p.restGains,Math.floor(p.restTicks/ticksPerMinute),100-p.energy);
+      p.restTicks%=ticksPerMinute;
+      p.restGains+=gain;
+      p.energy+=gain;
+    }
     if(!sleeping){
       const before=awakeHours(s);
       p.awakeTicks+=ticks;
@@ -297,7 +361,7 @@ const Town = (() => {
       }
     }
     const hungerPenalties=time=>Math.max(0,1+Math.floor(-foodTicks(s,time)/(ticksPerDay/4)));
-    const hungerLoss=10*(hungerPenalties(s.time)-hungerPenalties(previous));
+    const hungerLoss=offline?0:10*(hungerPenalties(s.time)-hungerPenalties(previous));
     if(hungerLoss){
       p.health=Math.max(0,p.health-hungerLoss);
       note(s,'Hunger cost '+hungerLoss+' health. Eat something from your backpack or the Diner.');
@@ -367,11 +431,10 @@ const Town = (() => {
     if(a.id===1)s.rumors.confidence=false;
     a.hitAt=s.tick;
     if(!s.officer){
-      const nearest=busStops.filter(stop=>distance(stop,p)>65).sort((a,b)=>distance(a,p)-distance(b,p))[0];
-      const {x,y}=nearest;
+      const {x,y}=places[station].door;
       s.officer={x,y,prevX:x,prevY:y,color:'#345387',route:[]};
     }
-    s.officer.until=s.tick+360;
+    s.officer.until??=(s.realMs??s.tick*50)+60000;
     note(s,'You hit '+a.name+'. Police are coming.');
     return true;
   }
@@ -383,16 +446,32 @@ const Town = (() => {
       walking:false,target:null,route:[],seated:false});
     s.trackedRoom=null;
     s.officer=null;
+    if(s.online)p.releaseAt=s.time+360*ticksPerMinute;
     note(s,'Arrested for fighting. Six hours in jail.');
   }
   function serveSentence(s){
-    if(!s.player.jailed)return false;
+    if(!s.player.jailed||s.online&&s.time<s.player.releaseAt)return false;
     s.player.jailed=false;
     advanceClock(s,360*ticksPerMinute);
     if(!s.player.ending)note(s,'Released from jail after six hours.');
     return true;
   }
+  function expireChase(s){
+    if(!s.officer||(s.realMs??s.tick*50)<s.officer.until)return false;
+    const officer=s.officer;
+    s.officer=null;
+    officer.route=destination(officer,places[station].door);
+    (s.returning??=[]).push(officer);
+    note(s,'The police pursuit ended.');
+    return true;
+  }
   function pursue(s){
+    expireChase(s);
+    if(s.returning?.length)s.returning=s.returning.filter(a=>{
+      a.prevX=a.x;a.prevY=a.y;
+      if(advance(a,a.route[0],2.45))a.route.shift();
+      return a.route.length;
+    });
     const officer=s.officer,p=s.player;
     if(!officer||p.ending)return;
     officer.prevX=officer.x;officer.prevY=officer.y;
@@ -404,10 +483,6 @@ const Town = (() => {
     const goal=direct?p:officer.route[0];
     if(advance(officer,goal,2.45))officer.route.shift();
     if(distance(officer,p)<13&&clearPath(officer,p))arrest(s);
-    else if(s.tick>=officer.until){
-      s.officer=null;
-      note(s,'The police pursuit ended.');
-    }
   }
   function step(s,conversationPartner=null,updateClock=true){
     if(s.player.jailed||s.player.ending||energyDepleted(s.player))return;
@@ -415,7 +490,7 @@ const Town = (() => {
     if(updateClock)advanceClock(s,clockRate);
     const p=s.player;
     if(p.emote&&(p.emote.end<=s.tick||p.target||p.seated||!updateClock))delete p.emote;
-    if(updateClock&&p.seated&&!p.target&&!p.ending&&p.energy<100){
+    if(!s.online&&updateClock&&p.seated&&!p.target&&!p.ending&&p.energy<100){
       const day=clock(s).day;
       if(p.restDay!==day){p.restDay=day;p.restGains=0;p.restTicks=0;}
       if(p.restGains<5&&(p.restTicks+=clockRate)>=ticksPerMinute){
@@ -470,7 +545,7 @@ const Town = (() => {
     }
     updateRumors(s);
     if(s.player.target && walk(s,s.player.target,2.8*s.player.speedMultiplier))s.player.target=s.player.route?.shift()||null;
-    pursue(s);
+    if(updateClock)pursue(s);
   }
   function friendship(s,a){return s.player.friends?.[a.id]?.level||0;}
   function conversationPatience(s,resident){
@@ -597,6 +672,10 @@ const Town = (() => {
     return work?.day===clock(s).day&&work[0]>=480;
   }
   function canSleep(s,recovery=50){
+    if(s.rest||s.player.jailed||s.officer)return false;
+    if(s.online){
+      if(!night(s))return s.player.napDay!==clock(s).day&&s.player.energy<recovery;
+    }
     return s.player.energy<recovery||awakeHours(s)>=16||dinerDayDone(s);
   }
   function sleep(s,room=null){
@@ -604,6 +683,14 @@ const Town = (() => {
     if(p.ending||energyDepleted(p))return 'This run is over.';
     const recovery=room?.recovery||50;
     if(!canSleep(s,recovery))return 'You’re already more rested than this spot can make you.';
+    if(s.online){
+      const nap=!night(s);
+      Object.assign(p,{target:null,route:[],walking:false,seated:false});
+      delete p.emote;
+      s.rest={nap,day:clock(s).day,outside:!room,end:s.elapsed+(nap?20000:60000),
+        energy:nap?Math.min(recovery,p.energy+40):recovery};
+      return nap?'Taking a nap…':'Sleeping…';
+    }
     const full=480*ticksPerMinute;
     const elapsedToday=(s.time+480*ticksPerMinute)%ticksPerDay;
     const untilAlarm=Number.isInteger(p.alarm)?
@@ -1539,6 +1626,6 @@ const Town = (() => {
     note(s,'You earned $'+pay+' at '+places[room].name+'.');
     return 'Work complete. +$'+money(pay);
   }
-  return {create,emotes,emote,station,punchCost,inReach,punch,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
+  return {create,expireChase,worldTime,joinWorld,syncWorld,night,emotes,emote,station,punchCost,inReach,punch,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
 })();
 if(typeof module!=='undefined')module.exports=Town;

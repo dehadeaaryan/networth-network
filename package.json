@@ -2,6 +2,17 @@
   "name": "networth-network",
   "version": "0.1.0",
   "private": true,
-  "scripts": { "start": "node server.cjs", "test": "node --test" },
-  "engines": { "node": ">=20" }
+  "scripts": {
+    "start": "node server.cjs",
+    "player": "node server.cjs player",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "pg": "^8.23.1",
+    "ws": "^8.23.2"
+  }
 }

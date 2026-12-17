@@ -626,7 +626,8 @@ function renderer(canvas,minimap){
     if(s.player.target){const {x,y}=s.player.target;rect(x-4,y,9,2,'#fff1bf');}
     const residents=Town.streetResidents(s);
     if(s.officer)residents.push(s.officer);
-    const actors=(s.player.hidden?residents:[...residents,s.player]).sort((a,b)=>a.y-b.y);
+    if(s.returning)residents.push(...s.returning);
+    const actors=(s.player.hidden?residents:[...residents,...(s.visitors||[]),s.player]).sort((a,b)=>a.y-b.y);
     const {day,hour,minute}=Town.clock({time:lightTime});
     const daytime=hour+minute/60;
     const night=1-Math.max(0,Math.min(1,(daytime-5)/2,(21-daytime)/3));
@@ -642,7 +643,8 @@ function renderer(canvas,minimap){
     }
     for(const a of actors){
       if(fight!==null&&a.id===5)continue;
-      const x=Math.round(a.prevX+(a.x-a.prevX)*alpha),y=Math.round(a.prevY+(a.y-a.prevY)*alpha),player=a===s.player;
+      const fraction=a.remote?Math.min(1,(performance.now()-a.received)/100):alpha;
+      const x=Math.round(a.prevX+(a.x-a.prevX)*fraction),y=Math.round(a.prevY+(a.y-a.prevY)*fraction),player=a===s.player||a.remote;
       const moving=player?a.target||a.walking:a.x!==a.prevX||a.y!==a.prevY;
       const phase=stillView.matches?0:Math.sin(time/94+(a.id||0));
       const pose=emotePose(a,s.tick+alpha);
@@ -714,7 +716,7 @@ function renderer(canvas,minimap){
           }
         }
       }
-      if(a===s.officer){
+      if(a===s.officer||s.returning?.includes(a)){
         rect(x-6,y-28,13,5,'#213a5c');rect(x-1,y-27,3,3,'#efc668');
         rect(x+2,y-14,2,3,'#efc668');label('POLICE',x,y-32,7,ink);
       }
@@ -739,7 +741,7 @@ function renderer(canvas,minimap){
         drawEmoteIcon(c,pose.name,x-4,top+2);
       }
       if(player){
-        const odor=Town.hygiene(s).level;
+        const odor=a.remote?0:Town.hygiene(s).level;
         for(let i=0;i<odor*2;i++){
           const base=x+(i%2?1:-1)*(9+Math.floor(i/2)*5);
           for(let j=0;j<8+odor*4;j++){
@@ -747,7 +749,7 @@ function renderer(canvas,minimap){
             rect(base+wave,y-11-j,2,1,odor===2?'#a9e23b':'#cde785');
           }
         }
-        if(!pose){label('YOU',x,y-31,10,'#233336');rect(x-2,y-29,4,2,'#e1ac36');}
+        if(!pose){label(a.remote?a.username:'YOU',x,y-31,10,'#233336');rect(x-2,y-29,4,2,'#e1ac36');}
       }
     }
     if(fight!==null)dinerFight(fight);

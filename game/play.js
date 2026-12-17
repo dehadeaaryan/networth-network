@@ -21,6 +21,12 @@ function setIcon(id,symbol,label,pressed){
   button.setAttribute('aria-label',label);
   if(pressed!==undefined)button.setAttribute('aria-pressed',String(pressed));
 }
+const soundSettings=el('sound-settings');
+el('music').onclick=()=>{
+  keys.clear();
+  soundSettings.showModal();
+};
+
 function applyTheme(){
   document.documentElement.dataset.theme=dark?'dark':'light';
   setIcon('theme',dark?'☾':'☀',dark?'Switch to light mode':'Switch to dark mode',dark);
@@ -61,7 +67,6 @@ if(account){
         if(s.officer)s.officer.until=s.realMs+Math.max(0,save.chaseUntil-live.elapsed());
       }
       Town.joinWorld(s,live.elapsed(),live.seed,!!save);
-      el('debug-open').hidden=true;
       el('backpack-alarm').hidden=true;
       el('play').onclick();
       if(save){
@@ -123,7 +128,7 @@ function foodTime(){
 const mealLabel=food=>food.name+' · $'+food.price+' / '+recoveryLabel(food)+' / '+food.minutes+' min';
 const rooms = {
   0: ['My cook walked out over a delivery slip. Ask me about it or apply for a four-hour shift. We pay by direct deposit.',
-    ['Talk to the owner', '', '', jobLabel('Work shift',shifts[1]), 'Talk about tomorrow’s opening shift', 'Ask Rosa what happened', ...Town.dinerMeals.map(mealLabel)]],
+    ['Talk to the owner', '', '', jobLabel('Work shift',shifts[1]), 'Talk about tomorrow’s opening shift', 'Ask Jessica what happened', ...Town.dinerMeals.map(mealLabel)]],
   1: ['Welcome to The Corp. We interview for clerk positions here, and office shifts run from 8 AM to 5 PM.',
     ['Start interview', 'Sign off and move on', 'Check the records', 'Work office shift',
       'Apply for manager', 'Inspect expense ledger', 'Apply for CEO', 'End the ghost contracts']],
@@ -142,7 +147,7 @@ const rooms = {
     ['Save $25 from wallet', 'Move savings to checking', 'Buy one index fund share', 'Sell all index fund shares',
       'Open a free account', 'Deposit all wallet cash', 'Withdraw up to $25']],
   10:['The paper follows the town’s money. Bring records we can verify and a source willing to speak.',
-    ['Read today’s headline','Check Bea’s invoices · 6 energy / 45 min','Publish the story']],
+    ['Read today’s headline','Check Alia’s invoices · 6 energy / 45 min','Publish the story']],
   11:['A wash keeps clothes clean for four days and helps at interviews for 24 hours.',
     ['Wash clothes · $'+laundry.price+' / '+laundry.minutes+' min','Catch up','Talk']],
   12:['We find short paid jobs. Book one two-hour sorting shift per day and start within 90 minutes. Finish two for a reference at The Corp.',
@@ -162,7 +167,7 @@ function availableActions(){
   if(room===Town.station)return s.officer?[0,1]:[0];
   if(room===0){
     const dinerActions=p.rank===0?[0]:p.rank===1?(p.shiftPromise?.status==='pending'?[3]:[3,4]):[];
-    if(!Town.rumorNotebook(s).some(report=>report.source==='Rosa'))dinerActions.push(5);
+    if(!Town.rumorNotebook(s).some(report=>report.source==='Jessica'))dinerActions.push(5);
     return [...dinerActions,...Town.dinerMeals.map((_,index)=>index+6)];
   }
   if(room===5)return [Town.leaseActions.shower,...(p.lease?[Town.leaseActions.sleep,Town.leaseActions.cancel,...(s.online?[]:[Town.leaseActions.alarm])]:Town.roomsForRent.map((_,index)=>index))];
@@ -236,7 +241,9 @@ function renderMarket(){
     const buttons=['buy','sell'].map(side=>{
       const button=document.createElement('button');
       button.onclick=()=>{
+        const balance=p.checking;
         const line=Town.trade(s,symbol,side,quantity.valueAsNumber,price);
+        gameAudio.play(balance===p.checking?'alert':side==='sell'?'coin':'buy');
         refresh();
         el('exchange').querySelector('.trade-result').textContent=line;
         showActivity(line);
@@ -436,6 +443,7 @@ function renderChat(){
   el('chat-fallback').disabled=chatPending;
 }
 function addStreetReply(message,reply,social,greeting=false,meaningful=false){
+  gameAudio.play('talk');
   const resident=chattingWith;
   remember(resident.id,[...residentMemory(resident.id),
     {role:'user',content:message,social},{role:'assistant',content:reply,social}]);
@@ -513,7 +521,7 @@ el('chat-form').onsubmit=async event=>{
     }
     if(streetAction(message))return;
     const inquiry=Town.rumorTopics(s,resident).find(({id})=>['nell','kit','backlash'].includes(id));
-    if(inquiry&&/\b(fight|diner|shift|cook|kit|rumou?r)\b/i.test(message)&&
+    if(inquiry&&/\b(fight|diner|shift|cook|darrow|rumou?r)\b/i.test(message)&&
       /\b(heard|happened|hear|tell|know|did|what|why|about|explain)\b/i.test(message)){
       respondToTopic(inquiry.id,message);
       return;
@@ -565,11 +573,12 @@ el('chat-form').onsubmit=async event=>{
   }finally{chatPending=false;renderChat();}
 };
 function checkProximity(){
-  if(room!==null||chat.open||p.emote){el('callout').hidden=true;calloutKey=null;return;}
+  if(room!==null||chat.open||p.emote||Town.bellyRub(s)||Town.fartCloud(s)){el('callout').hidden=true;calloutKey=null;return;}
   nearbyResident=null;
   const outfit=Town.outfitId(p);
   let nearest=Math.max(Town.outfits[outfit].reach,Town.outfits[Town.bottomId(p)].reach||0,Town.cleanClothes(s)?34:26);
   for(const resident of Town.streetResidents(s)){
+    if(s.tick<resident.wakeAt)continue;
     const distance=Math.hypot(p.x-resident.x,p.y-resident.y);
     if(distance<nearest){nearest=distance;nearbyResident=resident;}
   }
@@ -609,10 +618,21 @@ function positionCallout(alpha){
   bubble.style.transform='translate('+Math.round(Math.max(4,Math.min(stage.clientWidth-width-4,left)))+
     'px,'+Math.round(Math.max(4,Math.min(stage.clientHeight-height-4,top)))+'px)';
 }
+const reactionOverrides={};
+function fart(){
+  if(!started||paused||room!==null||arrivalStarted!==null||deathStarted!==null||document.querySelector('dialog[open]'))return;
+  s.realMs=performance.now();
+  if(!Town.fart(s,Math.random,reactionOverrides))return;
+  gameAudio.play(Town.bellyRub(s)?'growl':'toot');
+  checkProximity();
+  canvas.focus();
+}
+el('fart').onclick=fart;
 el('punch').onclick=()=>throwPunch(nearbyResident);
 function throwPunch(target){
   if(paused||room!==null||!target)return;
   if(Town.punch(s,target)){
+    gameAudio.play('hit');
     keys.clear();
     guidedRoom=s.trackedRoom=null;
     showActivity(s.log[0]);
@@ -625,6 +645,7 @@ const jail=el('jail');
 jail.addEventListener('cancel',event=>event.preventDefault());
 function showJail(){
   if(jail.open)return;
+  gameAudio.play('alert');
   keys.clear();
   guidedRoom=busDoor=null;
   lastDoor=String(Town.station);
@@ -681,7 +702,7 @@ el('interview-close').onclick=()=>localInterviewDialog.close();
 function acceptOpening(){
   if(!Town.reserveOpening(s))return;
   el('chat-input').disabled=true;
-  showRoomSpeech(s.online?'Rosa: See you tomorrow at 8 AM town time.':'Rosa: See you at 8 tomorrow morning. Remember to set your alarm.');
+  showRoomSpeech(s.online?'Jessica: See you tomorrow at 8 AM town time.':'Jessica: See you at 8 tomorrow morning. Remember to set your alarm.');
   renderActions();
   renderChat();
   refresh();
@@ -690,10 +711,10 @@ function openShiftOffer(){
   shiftOffer=true;
   dinerInterview=true;
   conversationEnded=false;
-  chattingWith={id:-1,name:'Rosa, diner owner'};
+  chattingWith={id:-1,name:'Jessica, diner owner'};
   const last=p.shiftPromise?.status;
-  const reminder=last==='kept'?'You showed up last time. ':last==='missed'?'Kit had to cover for you last time. ':'';
-  interviewHistory=[{role:'assistant',content:reminder+'Can you cover tomorrow’s opening shift at 8 AM? I’ll give it to Kit if you’re more than 30 minutes late.'}];
+  const reminder=last==='kept'?'You showed up last time. ':last==='missed'?'Darrow had to cover for you last time. ':'';
+  interviewHistory=[{role:'assistant',content:reminder+'Can you cover tomorrow’s opening shift at 8 AM? I’ll give it to Darrow if you’re more than 30 minutes late.'}];
   el('chat-name').textContent=chattingWith.name;
   el('chat-input').value='';
   el('chat-input').disabled=!chatEnabled;
@@ -714,7 +735,7 @@ function openInterview(){
   if(!chatEnabled){openLocalInterview();return;}
   dinerInterview=true;
   conversationEnded=false;
-  chattingWith={id:-1,name:'Rosa, diner owner'};
+  chattingWith={id:-1,name:'Jessica, diner owner'};
   interviewHistory=[{role:'assistant',content:'My cook just walked out. Tell me why I should trust you with a busy shift.'}];
   el('chat-name').textContent=chattingWith.name;
   el('chat-input').value='';
@@ -743,6 +764,7 @@ function nearbyRoom(){
   return door===-1?undefined:String(door);
 }
 function leave(){
+  gameAudio.play('close');
   lastDoor=String(room);
   keys.clear();
   room=null;
@@ -762,6 +784,8 @@ const activityTitles={
   scuffle:'Caught in a scuffle',doctor:'Getting a checkup',records:'Reviewing records'
 };
 function animateActivity(kind,previousTime,done){
+  const cue={sleep:'sleep',meal:'eat',study:'paper',records:'paper',scuffle:'hit',social:'talk'}[kind];
+  if(cue)gameAudio.play(cue);
   keys.clear();
   p.target=null;
   p.walking=false;
@@ -810,6 +834,8 @@ function roomAction(index){
   const previousEnergy=p.energy;
   const previousCash=p.cash;
   const message=Town.useRoom(s,room,index);
+  if(p.cash>previousCash)gameAudio.play('coin');
+  else if(p.cash<previousCash&&kind!=='meal')gameAudio.play('buy');
   if(p.jailed){showJail();return;}
   if(p.ending){refresh();return;}
   function showResult(){
@@ -828,6 +854,7 @@ function roomAction(index){
   }else showResult();
 }
 function enter(id){
+  gameAudio.play('door');
   delete p.emote;
   propButton.hidden=true;
   room=Number(id);
@@ -928,6 +955,7 @@ function finishWheel(index=-1){
   wheelHeld=false;
   wheel.close();
   if(Town.emote(s,Town.emotes[index])){
+    gameAudio.play('emote');
     guidedRoom=s.trackedRoom=null;
     el('callout').hidden=true;
     calloutKey=null;
@@ -981,6 +1009,14 @@ window.addEventListener('keyup',event=>{
 window.addEventListener('blur',()=>finishWheel());
 const directions={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]};
 window.addEventListener('keydown',e=>{
+  if(soundSettings.open)return;
+  if(e.key==='F12'&&started&&arrivalStarted===null&&deathStarted===null&&!p.ending){
+    e.preventDefault();
+    if(e.repeat)return;
+    if(debugDialog.open)closeDebug();
+    else if(!document.querySelector('dialog[open]'))openDebug();
+    return;
+  }
   if(wheel.open){
     if(e.key==='Enter'||e.key===' '){
       e.preventDefault();
@@ -997,6 +1033,11 @@ window.addEventListener('keydown',e=>{
   }
   if(fightStarted!==null&&e.key==='Escape'){finishArrival();return;}
   if(el('disconnected').open||jail.open||!started||deathStarted!==null||ending.open||localInterviewDialog.open||cutscene.open||closedDoor.open||chat.open||arrivalStarted!==null||el('inventory').open||alarm.open||debugDialog.open||bus.open||el('schedule').open||rumorBook.open||townActivity.open)return;
+  if(e.key.toLowerCase()==='g'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target?.matches?.('input,textarea,select,[contenteditable]')){
+    e.preventDefault();
+    fart();
+    return;
+  }
   if(room===null&&!paused&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!e.target?.matches?.('input,textarea,select,[contenteditable]')){
     e.preventDefault();
     const target=Town.streetResidents(s).filter(a=>Town.inReach(s,a)).sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];
@@ -1012,7 +1053,6 @@ window.addEventListener('keydown',e=>{
     return;
   }
   if(e.target?.tagName==='INPUT'&&e.key!=='Escape')return;
-  if(!s.online&&e.key==='F2'){e.preventDefault();el('debug-open').hidden=false;openDebug();return;}
   if(e.key==='Escape'&&room!==null){leave();return;}
   if(room===null&&Object.hasOwn(directions,e.key)){e.preventDefault();guidedRoom=null;s.trackedRoom=null;keys.add(e.key);}
 });
@@ -1067,6 +1107,7 @@ function openBus(from){
       button.disabled=price>p.cash;
       button.onclick=()=>{
         if(!Town.ride(s,from,to))return;
+        gameAudio.play('bus');
         bus.close();
         guidedRoom=null;
         lastShelter=stops?to:null;
@@ -1154,7 +1195,7 @@ function renderBackpack(){
     if(a.social?.debt)items.push('Owe '+a.name+' $'+a.social.debt+(a.social.promisedBy?' by day '+a.social.promisedBy:'')+' · Talk to repay');
   }
   if(p.ledgerRead)items.push('Copy of The Corp ledger');
-  if(p.paperLead)items.push('Bea’s verified invoices');
+  if(p.paperLead)items.push('Alia’s verified invoices');
   el('inventory-items').replaceChildren(...items.map(item=>{
     const line=document.createElement('li');
     line.textContent=item;
@@ -1179,7 +1220,7 @@ function renderBackpack(){
     return line;
   }
   const foodRows=Object.entries(Town.foods).filter(([id])=>p.bag[id]).map(([id,food])=>
-    row(food.name+' ×'+p.bag[id]+' · '+(recoveryLabel({...food,energy:Town.foodGain(s,food)})||(food.drink?'Energy capped':'Refills food')),food.drink?'Drink':'Eat',!Town.canEat(s,food),()=>Town.eat(s,id)));
+    row(food.name+' ×'+p.bag[id]+' · '+(recoveryLabel({...food,energy:Town.foodGain(s,food)})||(food.drink?'Energy capped':'Refills food')),food.drink?'Drink':'Eat',!Town.canEat(s,food),()=>{if(Town.eat(s,id))gameAudio.play('eat');}));
   el('backpack-food').replaceChildren(...foodRows);
   el('backpack-food-empty').hidden=foodRows.length>0;
   el('backpack-clothes').replaceChildren(...Object.entries(Town.outfits)
@@ -1236,81 +1277,154 @@ el('street-sleep').onclick=()=>{
   else showResult();
 };
 const debugDialog=el('debug');
-const debugInputs=new Map();
-for(const [name,label,max,step] of [
-  ['cash','Wallet cash',Town.cashLimit,.01],['checking','Checking',1000000,.01],['energy','Energy',100,1],['health','Health',100,1],
-  ['charisma','Charisma',1000000,1],['intelligence','Intelligence',1000000,1],
-  ['strength','Strength',1000000,1],['fitness','Fitness',1000000,1],
-  ['shifts','Shifts at this rank',1000,1]
-]){
-  const input=document.createElement('input');
-  input.type='number';input.required=true;input.min=0;input.max=max;input.step=step;
-  const field=document.createElement('label');
-  field.append(label,input);el('debug-fields').append(field);
-  debugInputs.set(name,input);
-}
-const debugRank=document.createElement('select');
-['New in town','Diner cook','Corp clerk','Corp manager','Corp CEO'].forEach((title,rank)=>{
-  debugRank.add(new Option(title,rank));
-});
-const debugSpeed=document.createElement('select');
-for(const multiplier of [1,1.5,2,3,4]){
-  debugSpeed.add(new Option(multiplier===1?'1× (normal)':multiplier+'×',multiplier));
-}
-const debugTime=document.createElement('input');
-debugTime.type='time';debugTime.required=true;
-for(const [label,input] of [['Career',debugRank],['Time of day',debugTime],['Walking speed',debugSpeed]]){
-  const field=document.createElement('label');
-  field.append(label,input);el('debug-fields').append(field);
+function closeDebug(){
+  debugDialog.close();
+  canvas.focus();
 }
 function openDebug(){
   keys.clear();
   p.target=null;
-  const {hour,minute}=Town.clock(s);
-  debugTime.value=String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0');
-  debugRank.value=p.rank;
-  debugSpeed.value=p.speedMultiplier;
-  for(const [name,input] of debugInputs)input.value=Math.min(p[name],Number(input.max));
-  debugInputs.get('checking').disabled=!p.accountOpen;
-  el('debug-hire').disabled=p.rank!==0;
+  buildEditor();
   debugDialog.showModal();
 }
-function closeDebug(){
-  debugDialog.close();
-  if(room!==null)renderActions();
-  refresh();
-}
-el('debug-open').hidden=new URLSearchParams(location.search).get('debug')!=='1';
-el('debug-open').onclick=openDebug;
 el('debug-close').onclick=closeDebug;
-el('debug-hire').onclick=()=>{
-  p.retryAt=0;
-  if(Town.dressMessage(s)){(p.clothes??={}).casual=true;Town.equip(s,'casual');}
-  const hired=Town.finishDinerInterview(s,true);
-  if(room===0&&hired)showRoomSpeech('Debug: Rosa hired you as a diner cook.');
-  closeDebug();
-};
-el('debug-form').onsubmit=event=>{
-  event.preventDefault();
-  for(const [name,input] of debugInputs){
-    if(!input.disabled&&Number.isFinite(input.valueAsNumber))p[name]=input.valueAsNumber;
+el('debug-reset').onclick=()=>buildEditor(el('debug-tabs').querySelector('[aria-pressed=true]')?.textContent);
+function buildEditor(active='Player'){
+  const tabs=el('debug-tabs'),fields=el('debug-fields');
+  tabs.replaceChildren();
+  fields.replaceChildren();
+  el('debug-mode').textContent=s.online?'Online · Personal save':'Solo · Current run';
+  const inputs={},changes=[];
+  let panel,tab;
+  function button(parent,text,action){
+    const b=document.createElement('button');
+    b.type='button';b.textContent=text;b.onclick=action;
+    parent.append(b);
+    return b;
   }
-  p.speedMultiplier=Number(debugSpeed.value);
-  const nextRank=Number(debugRank.value);
-  if(nextRank!==p.rank){
-    p.rank=nextRank;
-    p.retryAt=0;
-    if(nextRank<4)p.victory=false;
+  function section(title){
+    const page=document.createElement('section');
+    page.hidden=true;
+    fields.append(page);
+    const select=button(tabs,title,()=>{
+      for(const b of tabs.children)b.setAttribute('aria-pressed',String(b===select));
+      for(const child of fields.children)child.hidden=child!==page;
+      fields.scrollTop=0;
+    });
+    panel=page;tab=select;
+    if(title===active)select.onclick();
   }
-  const [hour,minute]=debugTime.value.split(':').map(Number);
-  const current=Town.clock(s);
-  const desiredMinutes=hour*60+minute;
-  if(desiredMinutes!==current.hour*60+current.minute){
-    const elapsed=(current.day-1)*1440+desiredMinutes-480;
-    s.time=Math.max(0,elapsed>=0?elapsed:elapsed+1440)*Town.ticksPerDay/1440;
+  function heading(text){
+    const title=document.createElement('h3');
+    title.textContent=text;panel.append(title);
   }
-  closeDebug();
-};
+  function preset(text,values){
+    button(panel,text,()=>{for(const [key,value] of Object.entries(values))inputs[key].value=value;});
+  }
+  function field(key,label,value,apply,options){
+    const wrap=document.createElement('label'),input=document.createElement(Array.isArray(options)?'select':'input');
+    if(Array.isArray(options)){
+      for(const [id,text] of options)input.add(new Option(text,id));
+    }else Object.assign(input,{type:'number',min:0,max:100,step:1,required:true},options);
+    wrap.append(label,input);
+    panel.append(wrap);
+    input.name=key;
+    input.value=value;
+    const original=input.value,owner=tab;
+    input.oninvalid=()=>owner.onclick();
+    inputs[key]=input;
+    changes.push(()=>{
+      if(!input.disabled&&input.value!==original)apply(input.type==='number'?input.valueAsNumber:input.value);
+    });
+    return input;
+  }
+  const stat=(key,label,max=100,step=1)=>field(key,label,p[key],v=>p[key]=v,{max,step});
+  const yesNo=[['no','No'],['yes','Yes']];
+  section('Player');
+  heading('Quick actions');
+  preset('Restore needs',{health:100,energy:100,food:100,rested:'yes',clean:'yes'});
+  preset('Boost skills',{charisma:100,intelligence:100,strength:100,fitness:100});
+  heading('Time & movement');
+  const {hour,minute}=Town.clock(s);
+  field('clock',s.online?'Shared clock · locked':'Time of day',[hour,minute].map(v=>String(v).padStart(2,'0')).join(':'),value=>{
+    if(s.online)return;
+    const [h,m]=value.split(':').map(Number);
+    const delta=((h-hour)*60+m-minute)*Town.ticksPerDay/1440;
+    s.time+=delta+(s.time+delta<0?Town.ticksPerDay:0);
+  },{type:'time',min:'00:00',max:'23:59',step:60,disabled:!!s.online});
+  field('speed','Walking speed',p.speedMultiplier,v=>p.speedMultiplier=Number(v),[.5,1,1.5,2,3,4,6,8].map(n=>[n,n+'×']));
+  heading('Needs');
+  stat('health','Health');stat('energy','Energy');
+  field('food','Fullness (%)',Math.round(Town.foodPercent(s)),v=>{
+    p.lastMeal=s.time;p.hasEaten=v>0;p.foodReserve=v*Town.ticksPerDay/100;
+  });
+  field('rested','Clear sleep debt','no',()=>p.awakeTicks=0,yesNo);
+  field('clean','Shower & wash clothes','no',()=>{
+    p.showeredAt=p.washedAt=s.time;
+    p.cleanOutfit=Town.outfitKey(p);p.cleanUntil=s.time+Town.ticksPerDay;
+  },yesNo);
+  field('checkup','Renew checkup','no',()=>p.checkupAt=s.time,yesNo);
+  heading('Base skills');
+  for(const name of ['charisma','intelligence','strength','fitness'])stat(name,name[0].toUpperCase()+name.slice(1),1000000);
+
+  section('Career');
+  heading('Money · editing a bank balance opens checking');
+  preset('Fill wallet',{cash:Town.cashLimit});
+  preset('Add $1,000 to checking',{checking:Math.min(1000000,p.checking+1000)});
+  stat('cash','Wallet ($'+Town.cashLimit+' limit)',Town.cashLimit,.01);
+  for(const key of ['checking','savings'])field(key,key==='checking'?'Checking':'Savings',p[key],v=>{
+    p.accountOpen=true;p[key]=v;
+  },{max:1000000,step:.01});
+  field('fundShares','Fund shares',p.fundShares,v=>{p.accountOpen=true;p.fundShares=v;},{max:1000000});
+  heading('Work');
+  field('rank','Career',p.rank,v=>{
+    p.rank=Number(v);p.retryAt=0;
+    if(p.rank<4)p.victory=false;
+    if(p.rank===1){
+      p.dinerHired=true;
+      if(Town.dressMessage(s)){(p.clothes??={}).casual=true;Town.equip(s,'casual');}
+    }
+  },['New in town','Diner cook','Corp clerk','Corp manager','Corp CEO'].map((label,i)=>[i,label]));
+  stat('shifts','Shifts at this rank',1000);
+  field('temp','Temp jobs completed',p.tempCompleted||0,v=>p.tempCompleted=v,{max:1000});
+  preset('Skip diner interview',{rank:1});
+
+  section('Backpack');
+  heading('Wardrobe · selected pieces are added to your bag');
+  field('wardrobe','Unlock all clothing','no',()=>{
+    for(const id of Object.keys(Town.outfits))if(id!=='none')(p.clothes??={})[id]=true;
+  },yesNo);
+  for(const bottom of [false,true]){
+    const choices=Object.entries(Town.outfits).filter(([id,item])=>id!=='none'&&!!item.bottom===bottom);
+    field(bottom?'bottom':'top',bottom?'Bottom':'Top','',id=>{
+      (p.clothes??={})[id]=true;Town.equip(s,id);
+    },[['','Keep current'],...choices.map(([id,item])=>[id,item.name])]);
+  }
+  heading('Food & drinks');
+  preset('Pack five of each',Object.fromEntries(Object.keys(Town.foods).map(id=>['bag-'+id,5])));
+  for(const [id,item] of Object.entries(Town.foods))field('bag-'+id,item.name,p.bag[id]||0,v=>p.bag[id]=v,{max:999});
+
+  section('Residents');
+  heading('Friendship & fart reactions · overrides last until reload');
+  preset('Best friends with all',Object.fromEntries(s.people.map(a=>['friend-'+a.id,3])));
+  preset('Natural reactions',Object.fromEntries(s.people.map(a=>['reaction-'+a.id,''])));
+  for(const a of s.people){
+    field('friend-'+a.id,a.name,Town.friendship(s,a),v=>{
+      const friends=p.friends??={};
+      friends[a.id]={...friends[a.id],level:Number(v)};
+    },[[0,'0 · Stranger'],[1,'1 · Familiar'],[2,'2 · Friend'],[3,'3 · Close friend']]);
+    field('reaction-'+a.id,a.name+' · reaction',reactionOverrides[a.id]||'',v=>reactionOverrides[a.id]=v,
+      [['','Natural'],['love','Heart eyes'],['faint','Faint'],['flee','Run away']]);
+  }
+  el('debug-form').onsubmit=event=>{
+    event.preventDefault();
+    for(const apply of changes)apply();
+    closeDebug();
+    if(room!==null)renderActions();
+    refresh();
+    if(s.online)live.save();
+  };
+}
 let narratorPending=false;
 async function narrate(stage){
   narratorPending=true;
@@ -1377,6 +1491,7 @@ function showEnding(){
     exhaustion:'You stayed awake for four days. Sleep for at least four hours to recover.',
     health:'Your health fell to zero. Eat daily, rest regularly and visit the Doctor.'
   }[p.ending];
+  gameAudio.play(loss?'alert':'win');
   if(loss){
     el('ending-title').textContent='You collapsed';
     el('ending-copy').textContent=loss;
@@ -1386,8 +1501,8 @@ function showEnding(){
   const ruler=p.ending==='ruler';
   el('ending-title').textContent=ruler?'A new boss on Main Street':'Whistleblower';
   el('ending-copy').textContent=ruler?
-    'Your first order as CEO cancels the duplicate contracts. At the Diner, Rosa checks the next payment. Forty lunches delivered. Forty paid for. She pins the receipt above the till.':
-    'Your name goes on the public record. The town recovers the money for 80 missing lunches. At the next delivery, Rosa counts the boxes twice and signs for exactly forty.';
+    'Your first order as CEO cancels the duplicate contracts. At the Diner, Jessica checks the next payment. Forty lunches delivered. Forty paid for. She pins the receipt above the till.':
+    'Your name goes on the public record. The town recovers the money for 80 missing lunches. At the next delivery, Jessica counts the boxes twice and signs for exactly forty.';
   if(p.published)el('ending-copy').textContent+=' From the Newspaper: “'+Town.newspaperHeadline(s)+'.”';
   ending.showModal();
 }
@@ -1442,7 +1557,7 @@ el('schedule-open').onclick=()=>{
   el('schedule-hours').replaceChildren(...rows);
   const promise=p.shiftPromise;
   el('schedule-promise').textContent=promise?
-    'Rosa’s opening shift · Day '+Town.clock({time:promise.start}).day+' at 8 AM · '+promise.status:
+    'Jessica’s opening shift · Day '+Town.clock({time:promise.start}).day+' at 8 AM · '+promise.status:
     'No diner shift promises yet.';
   const booking=p.tempBooking;
   if(booking)el('schedule-promise').textContent+=' · Temp assignment: '+booking.status+
@@ -1523,6 +1638,7 @@ if(location.protocol.startsWith('http')){
 let actors=[...s.people,p];
 for(const a of actors){a.prevX=a.x;a.prevY=a.y;}
 function update(){
+  Town.traffic(s);
   for(const a of actors){a.prevX=a.x;a.prevY=a.y;}
   let dx=0,dy=0;for(const key of keys){dx+=directions[key][0];dy+=directions[key][1];}
   p.walking=Boolean(dx||dy);
@@ -1535,6 +1651,12 @@ function update(){
   const lastTarget=p.target;
   const wanted=!!s.officer;
   Town.step(s);
+  const horn=Town.stepTraffic(s,room===null);
+  if(horn>0)gameAudio.play('horn',horn);
+  if(room===null){
+    if(p.x!==p.prevX||p.y!==p.prevY)gameAudio.play('steps');
+    gameAudio.streetSteps(s);
+  }
   if(p.jailed){showJail();return;}
   if(wanted&&!s.officer){
     showActivity(s.log[0]);
@@ -1607,6 +1729,7 @@ el('track-case').onclick=()=>{
 };
 const closedDoor=el('closed-door');
 function showClosedDoor(id){
+  gameAudio.play('alert');
   if(closedDoor.open)return;
   lastDoor=id;
   keys.clear();
@@ -1686,6 +1809,7 @@ function onlineFrame(){
 function frame(now){
   if(s.online&&!el('disconnected').open&&!p.ending&&deathStarted===null)onlineFrame();
   s.realMs=now;
+  el('fart').disabled=paused||room!==null||!!Town.fartCloud(s)||!!Town.bellyRub(s);
   if(Town.expireChase(s)){
     showActivity(s.log[0]);
     if(room===Town.station)renderActions();
@@ -1704,6 +1828,7 @@ function frame(now){
         resident.prevY=resident.y;
       }
       Town.step(landing);
+      Town.stepTraffic(landing,false);
       acc-=50;
     }
     draw(landing,now,acc/50,0,arrivalMotion.matches?1:0);
@@ -1736,7 +1861,7 @@ function frame(now){
       requestAnimationFrame(frame);
       return;
     }
-    if(!paused&&!wheel.open&&!jail.open&&!chat.open&&!el('inventory').open&&!alarm.open&&!debugDialog.open&&!bus.open&&!el('schedule').open&&!rumorBook.open&&!townActivity.open&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){
+    if(!paused&&!soundSettings.open&&!wheel.open&&!jail.open&&!chat.open&&!el('inventory').open&&!alarm.open&&!debugDialog.open&&!bus.open&&!el('schedule').open&&!rumorBook.open&&!townActivity.open&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){
       paintTime+=dt;
       acc+=dt;
       while(acc>=50&&!jail.open&&!bus.open&&deathStarted===null&&!closedDoor.open&&!localInterviewDialog.open&&!ending.open){update();acc-=50;}

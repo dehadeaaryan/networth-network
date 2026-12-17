@@ -120,8 +120,8 @@ const Town = (() => {
       distance(player,door)<=12&&!insideBuilding(player.x,player.y,footprint))?.room??-1;
   }
   const cast = [
-    ['June','#86bf84',3,0], ['Kit','#d8745d',4,1], ['Bea','#a289bf',1,2],
-    ['Otis','#d6a254',5,3], ['Sol','#719bb9',2,4], ['Nell','#d786a0',0,5]
+    ['Virginia','#86bf84',3,0], ['Darrow','#d8745d',4,1], ['Alia','#a289bf',1,2],
+    ['Duncan','#d6a254',5,3], ['Luke','#719bb9',2,4], ['Leia','#d786a0',0,5]
   ];
   const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
   function create(marketSeed=Math.floor(Math.random()*4294967296)){
@@ -130,7 +130,7 @@ const Town = (() => {
       name,color,home,id,x:places[home].x+id*2,y:places[home].y,target:home,
       goal:goals[id], savingsTarget:48+id*12, cash:6+id*4, knows:-1, rest:12+id*8, version:0, shifts:0, plan:'visiting'
     }));
-    return {marketSeed,tick:0,time:0,people,player:{x:377,y:245,target:null,speedMultiplier:1,cash:69,checking:0,accountOpen:false,savings:0,fundShares:0,energy:50,foodEnergy:0,lastMeal:0,foodReserve:ticksPerDay*65/100,awakeTicks:0,showeredAt:0,washedAt:0,health:80,strength:20,intelligence:20,charisma:20,fitness:20,checkupAt:0,steps:0,bag:{snacks:0},knows:-1,rank:0,shifts:0,baggy:false,evidence:false,ordinance:false,victory:false},issue:0,
+    return {marketSeed,tick:0,time:0,people,player:{x:377,y:245,target:null,speedMultiplier:1,cash:69,checking:0,accountOpen:false,savings:0,fundShares:0,energy:50,foodEnergy:0,hasEaten:false,lastMeal:0,foodReserve:ticksPerDay*65/100,awakeTicks:0,showeredAt:0,washedAt:0,health:80,strength:20,intelligence:20,charisma:20,fitness:20,checkupAt:0,steps:0,bag:{snacks:0},knows:-1,rank:0,shifts:0,baggy:false,evidence:false,ordinance:false,victory:false},issue:0,
       claimed:null,log:[],rumors:{reports:[],passedBy:null,deliveryTick:null,heardByKit:false,confidence:false}};
   }
   function note(s,msg){s.log.unshift(msg);s.log.length=Math.min(5,s.log.length);}
@@ -185,7 +185,7 @@ const Town = (() => {
       return Math.max(0,Math.min(...x),Math.min(...y))<=Math.min(1,Math.max(...x),Math.max(...y));
     });
   }
-  // The position is at the feet. Leave room for the walk cycle and YOU label.
+  // The position is at the feet. Leave room for the walk cycle and emotes.
   function walkPoint(point){
     const x=Math.max(bounds.left+16,Math.min(bounds.right-16,point.x));
     const y=Math.max(bounds.top+44,Math.min(bounds.bottom-9,point.y));
@@ -234,6 +234,121 @@ const Town = (() => {
     // Ease down from normal speed at 30% food to 60% speed when empty.
     return .6+.4*Math.min(1,foodPercent(s)/30);
   }
+  // Transient street physics runs once per live tick. Fast-forwarded work,
+  // sleep and saves don't move traffic or replay horns.
+  const trafficByTown=new WeakMap();
+  const avenue=x=>205+Math.round(9*Math.sin((x-245)/124)+27*Math.sin(Math.min(0,x)/165));
+  const carHalfWidth=30;
+  const lane=(x,d)=>avenue(x)+10*d;
+  function traffic(s){
+    if(!trafficByTown.has(s)){
+      const cars=[[-211,1,'#c35239'],[872,-1,'#e1b05b'],[1260,1,'#467e85'],[164,-1,'#e9dfbc']]
+        .map(([x,direction,color])=>({x,prevX:x,direction,color,waiting:0}));
+      trafficByTown.set(s,cars);
+    }
+    return trafficByTown.get(s);
+  }
+  function carContact(a,car){
+    return Math.abs(a.x-car.x)<carHalfWidth+6&&Math.abs(a.y-lane(car.x,car.direction))<11;
+  }
+  function bodyDistance(a,b){
+    return Math.hypot(a.x-b.x,(a.y-b.y)*1.4);
+  }
+  function pedestrians(s){
+    return [...streetResidents(s),...(s.visitors||[]),...(s.returning||[]),...(s.officer?[s.officer]:[])];
+  }
+  function walkStreet(s,from,to){
+    const cars=trafficByTown.get(s);
+    if(!cars)return to;
+    const others=pedestrians(s);
+    const count=Math.ceil(distance(from,to)/3);
+    if(!count)return from;
+    let current=from;
+    const free=next=>!cars.some(car=>carContact(next,car))&&
+      !others.some(a=>bodyDistance(next,a)<14&&bodyDistance(next,a)<bodyDistance(current,a))&&
+      !buildings.some(box=>insideBuilding(next.x,next.y,box));
+    // Test short segments even at boosted speed, sliding along a blocked edge.
+    for(let i=0;i<count;i++){
+      const dx=(to.x-from.x)/count,dy=(to.y-from.y)/count;
+      const next={x:current.x+dx,y:current.y+dy};
+      if(free(next)){current=next;continue;}
+      const options=[{x:next.x,y:current.y},{x:current.x,y:next.y}];
+      if(s.player.target){
+        const step=Math.hypot(dx,dy);
+        const obstacle=cars.find(car=>carContact(next,car));
+        const blocker=obstacle||others.find(a=>bodyDistance(next,a)<14);
+        if(blocker){
+          const x=current.x<blocker.x?-step:step;
+          const y=current.y<(obstacle?lane(obstacle.x,obstacle.direction):blocker.y)?-step:step;
+          const horizontal={x:current.x+x,y:current.y},vertical={x:current.x,y:current.y+y};
+          options.unshift(...(Math.abs(dx)>Math.abs(dy)?[vertical,horizontal]:[horizontal,vertical]));
+        }
+      }
+      const slide=options.find(q=>distance(current,q)>.001&&free(q));
+      if(!slide)break;
+      current=walkPoint(slide);
+    }
+    return current;
+  }
+  function separate(a,b,cars){
+    const gap=bodyDistance(a,b);
+    if(gap>=14)return;
+    const angle=Math.atan2((a.y-b.y)*1.4,a.x-b.x);
+    for(const offset of [0,.75,-.75,1.5,-1.5,Math.PI]){
+      const next=walkPoint({x:b.x+14.1*Math.cos(angle+offset),y:b.y+10.1*Math.sin(angle+offset)});
+      if(bodyDistance(next,b)<14||cars.some(car=>carContact(next,car))||!clearPath(a,next))continue;
+      Object.assign(a,next);
+      break;
+    }
+  }
+  function stepTraffic(s,outside=true){
+    const cars=traffic(s),people=pedestrians(s);
+    const playerHere=outside&&!s.player.hidden&&!s.player.jailed&&!s.player.ending;
+    if(playerHere)people.unshift(s.player);
+    // Visitors own their network positions. Move local bodies out of their way.
+    const fixed=people.filter(a=>a.remote);
+    const locals=people.filter(a=>!a.remote);
+    for(const a of locals){
+      for(const car of cars){
+        if(!carContact(a,car))continue;
+        const y=lane(car.x,car.direction);
+        const dx=carHalfWidth+6-Math.abs(a.x-car.x),dy=11-Math.abs(a.y-y);
+        if(dx<dy)a.x+=a.x<car.x?-dx:dx;
+        else a.y=y+(a.y<y?-11:11);
+      }
+    }
+    for(let pass=0;pass<3;pass++){
+      const placed=[...fixed];
+      for(const a of locals){
+        for(const b of placed)separate(a,b,cars);
+        placed.push(a);
+      }
+    }
+    let horn=0;
+    for(const car of cars){
+      const d=car.direction;
+      car.prevX=car.x;
+      const next=car.x+2.3*d;
+      const pedestrian=people.find(a=>{
+        const ahead=(a.x-car.x)*d;
+        return ahead>=0&&ahead<carHalfWidth+16&&Math.abs(a.y-lane(next,d))<12;
+      });
+      const queued=cars.some(b=>b.direction===d&&(b.x-car.x)*d>0&&(b.x-car.x)*d<2*carHalfWidth+10);
+      const blocked=pedestrian||queued||people.some(a=>carContact(a,{x:next,direction:d}));
+      car.blocked=!!blocked;
+      car.waiting=pedestrian?car.waiting+1:0;
+      if(car.waiting===9||(car.waiting>9&&(car.waiting-9)%80===0)){
+        car.beepUntil=s.tick+8;
+        if(playerHere)horn=Math.max(horn,1-Math.hypot(s.player.x-car.x,s.player.y-lane(car.x,d))/230);
+      }
+      if(blocked)continue;
+      car.x=next;
+      const margin=carHalfWidth+12;
+      if(next>bounds.right+margin)car.x=car.prevX=bounds.left-margin;
+      if(next<bounds.left-margin)car.x=car.prevX=bounds.right+margin;
+    }
+    return horn;
+  }
   function walk(s,point,speed){
     const p=s.player;
     if(p.jailed||p.ending||energyDepleted(p))return false;
@@ -246,6 +361,9 @@ const Town = (() => {
       p.x=x;p.y=y;
       return true;
     }
+    const resolved=walkStreet(s,{x,y},p);
+    const obstructed=distance(p,resolved)>.001;
+    p.x=resolved.x;p.y=resolved.y;
     p.steps+=Math.hypot(p.x-x,p.y-y);
     // At starting fitness, 15 seconds of uninterrupted walking costs one point.
     const distancePerEnergy=5*(160+skill(p,'fitness'));
@@ -254,7 +372,8 @@ const Town = (() => {
       p.steps=Math.max(0,p.steps-distancePerEnergy);
       if(!exert(p,1))return false;
     }
-    return arrived;
+    // An occupied destination can be reached from beside the other person.
+    return arrived&&!obstructed||!!(obstructed&&p.target===point&&distance(p,point)<=15);
   }
   function awakeHours(s){
     return Math.floor(s.player.awakeTicks/(60*ticksPerMinute));
@@ -296,6 +415,7 @@ const Town = (() => {
       s.time=time;
       p.lastMeal=p.showeredAt=p.washedAt=p.checkupAt=time;
     }else{
+      for(const person of s.people)person.name=cast[person.id][0];
       // Hunger and wakefulness stop offline. Town commitments still expire.
       p.lastMeal+=gap;
       if(p.lease){
@@ -370,9 +490,9 @@ const Town = (() => {
     const promise=p.shiftPromise;
     if(promise?.status==='pending'&&s.time>promise.start+30*ticksPerMinute){
       promise.status='missed';
-      const kit=s.people.find(person=>person.name==='Kit');
+      const kit=s.people.find(person=>person.id===1);
       if(kit){kit.shifts++;kit.cash=roundMoney(kit.cash+balance.shifts[1].pay);}
-      note(s,'Kit covered the opening shift after you missed your promise to Rosa.');
+      note(s,'Darrow covered the opening shift after you missed your promise to Jessica.');
     }
     const temp=p.tempBooking;
     if(temp?.status==='pending'&&s.time>temp.deadline){
@@ -392,6 +512,53 @@ const Town = (() => {
     const newlyOverdue=daysOverdue(s.time)-daysOverdue(previous);
     if(newlyOverdue>0&&p.health>20)p.health=Math.max(20,p.health-2*newlyOverdue);
   }
+  // Reactions use real time and never enter a saved town.
+  const clouds=new WeakMap(),growls=new WeakMap();
+  function bellyRub(s){
+    const start=growls.get(s);
+    if(start===undefined)return 0;
+    const elapsed=(s.realMs??s.tick*50)-start;
+    if(elapsed>=1400){growls.delete(s);return 0;}
+    return Math.max(1,elapsed);
+  }
+  const fartDuration=3000;
+  function fartCloud(s){
+    const cloud=clouds.get(s);
+    if(!cloud)return null;
+    if((s.realMs??s.tick*50)<cloud.start+fartDuration)return cloud;
+    clouds.delete(s);
+    return null;
+  }
+  function fart(s,random=Math.random,overrides={}){
+    const p=s.player;
+    if(p.jailed||p.ending||p.energy<=0||s.rest||fartCloud(s)||bellyRub(s))return false;
+    delete p.emote;
+    // Older saves lack the meal flag. The starting reserve was always 65%.
+    const fed=p.hasEaten??(p.foodReserve!==ticksPerDay*65/100);
+    if(!fed||foodTicks(s)<=0){
+      growls.set(s,s.realMs??s.tick*50);
+      return true;
+    }
+    const cloud={start:s.realMs??s.tick*50,x:p.x,y:p.y,reactions:new Map()};
+    clouds.set(s,cloud);
+    for(const a of streetResidents(s)){
+      const odds=[.06,.24,.75,.94][friendship(s,a)];
+      const roll=random();
+      const reaction=roll<odds?'love':roll<odds+(1-odds)*.23?'faint':'flee';
+      cloud.reactions.set(a,overrides[a.id]||reaction);
+      delete a.emote;
+      if(cloud.reactions.get(a)==='love')note(s,a.name+' fell in love with you!');
+      if(cloud.reactions.get(a)==='faint')note(s,a.name+' fainted!');
+    }
+    return true;
+  }
+  function flee(s,a,cloud){
+    const angle=Math.atan2(a.y-cloud.y,a.x-cloud.x)+.95*Math.sin(s.tick*.29+a.id*4);
+    for(const turn of [0,1.1,-1.1,2,-2,Math.PI]){
+      const next=walkPoint({x:a.x+3.25*Math.cos(angle+turn),y:a.y+3.25*Math.sin(angle+turn)});
+      if(distance(a,next)>1&&clearPath(a,next)){Object.assign(a,next);return;}
+    }
+  }
   const emotes=['Wave','Dance','Laugh','Heart','Cheer','Shrug','Clap','Cry'];
   function emote(s,name){
     const p=s.player;
@@ -400,25 +567,37 @@ const Town = (() => {
     p.emote={name,start:s.tick,end:s.tick+(name==='Dance'?100:48),seen:[]};
     return true;
   }
-  function danceAlong(s,a,random=Math.random){
-    const dance=s.player.emote;
-    if(dance?.name!=='Dance'||s.tick<dance.start+6||s.tick>dance.end-22||
-      dance.seen.includes(a.id)||a.plan==='work'||a.social?.hurt||a.social?.cooldown>s.tick||
-      !streetResidents(s).includes(a)||distance(a,s.player)>100||!clearPath(a,s.player))return;
-    dance.seen.push(a.id);
-    if(random()<.35+.15*friendship(s,a)){
-      a.emote={name:'Dance',start:s.tick+2+a.id,end:dance.end};
-      note(s,a.name+' joined your dance.');
-    }
+  // Each pair gives a warm response and a more reserved one.
+  const responses={
+    Wave:  [['Wave','waved back'],['Shrug','looked around to see who you were waving at']],
+    Dance: [['Dance','joined your dance'],['Clap','clapped along to your dance']],
+    Laugh: [['Laugh','caught the giggles'],['Shrug','missed the joke']],
+    Heart: [['Heart','sent a heart back'],['Wave','gave you a shy wave']],
+    Cheer: [['Cheer','cheered with you'],['Clap','applauded your enthusiasm']],
+    Shrug: [['Laugh','laughed at your confusion'],['Shrug','had no idea either']],
+    Clap:  [['Dance','danced to your beat'],['Clap','picked up your rhythm']],
+    Cry:   [['Heart','offered you some comfort'],['Cry','teared up too']]
+  };
+  function respondToEmote(s,a,random=Math.random){
+    const action=s.player.emote;
+    if(s.tick<action.start+6||s.tick>action.end-22||action.seen.includes(a.id)||
+      a.plan==='work'||a.social?.hurt||a.social?.cooldown>s.tick||
+      distance(a,s.player)>100||!streetResidents(s).includes(a)||!clearPath(a,s.player))return;
+    action.seen.push(a.id);
+    const warm=random()<.35+.15*friendship(s,a);
+    const [name,line]=responses[action.name][warm?0:1];
+    const start=s.tick+2+a.id;
+    a.emote={name,start,end:name==='Dance'?action.end:Math.min(start+33,action.end)};
+    note(s,a.name+' '+line+'.');
   }
   const station=16;
   const punchCost=4;
   function inReach(s,a){
     return streetResidents(s).includes(a)&&distance(s.player,a)<=19&&clearPath(s.player,a);
   }
-  function punch(s,a){
+  function punch(s,a,random=Math.random){
     const p=s.player;
-    if(p.ending||p.jailed||s.tick<p.readyAt||!inReach(s,a))return false;
+    if(p.ending||p.jailed||s.tick<p.readyAt||s.tick<a.wakeAt||!inReach(s,a))return false;
     if(!exert(p,punchCost))return false;
     Object.assign(p,{target:null,route:[],walking:false,seated:false,readyAt:s.tick+20});
     delete p.emote;delete a.emote;
@@ -430,6 +609,8 @@ const Town = (() => {
     (p.friends??={})[a.id]={level:0,period:s.issue};
     if(a.id===1)s.rumors.confidence=false;
     a.hitAt=s.tick;
+    a.wakeAt=s.tick+20+Math.floor(random()*41);
+    delete a.strike;
     if(!s.officer){
       const {x,y}=places[station].door;
       s.officer={x,y,prevX:x,prevY:y,color:'#345387',route:[]};
@@ -503,10 +684,16 @@ const Town = (() => {
       s.issue++;s.claimed=null;
       if(s.issue===1)note(s,'The cook and a company rep got into a fight outside the Diner.');
     }
+    const cloud=fartCloud(s);
     for(const a of s.people){
-      if(a===conversationPartner)continue;
-      if(s.tick-a.hitAt<=18){
-        if(s.tick-a.hitAt===11&&inReach(s,a)){
+      if(a===conversationPartner||s.tick<a.wakeAt)continue;
+      const reaction=cloud?.reactions.get(a);
+      if(reaction){
+        if(reaction==='flee')flee(s,a,cloud);
+        continue;
+      }
+      if(s.tick-a.wakeAt<=7){
+        if(s.tick===a.wakeAt&&inReach(s,a)){
           a.strike={x:p.x,y:p.y,until:s.tick+6};
           p.hitAt=s.tick;
           p.health=Math.max(0,p.health-5);
@@ -516,13 +703,15 @@ const Town = (() => {
         continue;
       }
       if(a.emote?.end<=s.tick)delete a.emote;
-      if(!a.emote&&p.emote)danceAlong(s,a);
+      if(!a.emote&&p.emote)respondToEmote(s,a);
       if(a.emote)continue;
       if(a.approachUntil>s.tick&&clearPath(a,s.player)){
         if(distance(a,s.player)>18)advance(a,s.player,1.15);
         continue;
       }
-      const reached=advance(a,places[a.target],0.95+a.id*.035);
+      // A crowd can occupy the exact waypoint. Let residents arrive beside it.
+      const beside=trafficByTown.has(s)&&distance(a,places[a.target])<17;
+      const reached=beside||advance(a,places[a.target],0.95+a.id*.035);
       if(!reached)continue;
       if(a.target===4 && a.knows!==s.issue && !s.claimed)learn(s,a);
       if(a.target===0 && a.plan==='work' && claim(s,a))a.rest=40;
@@ -569,11 +758,11 @@ const Town = (() => {
     return true;
   }
   const dinerReports = {
-    nell:{source:'Nell', text:'I heard Kit took the cook’s shift. The cook walked out after the argument.'},
-    kit:{source:'Kit', text:'Rosa asked me to cover after the cook quit. I packed the last box myself. Forty lunches, all told.'},
-    rosa:{source:'Rosa', text:'The cook had already quit when I called Kit. The Corp wanted a signature for 120 lunches. We only packed 40. Bea printed the invoices. Ask her.'},
-    backlash:{source:'Kit', text:'Word got back to me that you told someone I stole a shift. I’m not putting my name on the line for you.'},
-    reference:{source:'Kit', text:'Thanks for asking me before spreading it. I’ll tell Rosa, or anyone at The Corp, you gave me a fair shot.'}
+    nell:{source:'Leia', text:'I heard Darrow took the cook’s shift. The cook walked out after the argument.'},
+    kit:{source:'Darrow', text:'Jessica asked me to cover after the cook quit. I packed the last box myself. Forty lunches, all told.'},
+    rosa:{source:'Jessica', text:'The cook had already quit when I called Darrow. The Corp wanted a signature for 120 lunches. We only packed 40. Alia printed the invoices. Ask her.'},
+    backlash:{source:'Darrow', text:'Word got back to me that you told someone I stole a shift. I’m not putting my name on the line for you.'},
+    reference:{source:'Darrow', text:'Thanks for asking me before spreading it. I’ll tell Jessica, or anyone at The Corp, you gave me a fair shot.'}
   };
   function recordRumor(s,id){
     if(!s.rumors.reports.some(report=>report.id===id))s.rumors.reports.push({id,day:clock(s).day});
@@ -600,7 +789,7 @@ const Town = (() => {
     if(resident.id===1&&rumor.heardByKit&&!resident.social?.madePeace)return 'Someone told me what you said about my shift.';
     if(!rumor.reports.some(report=>report.id==='nell')){
       if(resident.id===5)return 'Did you hear about that fight?';
-      if(resident.id===1)return 'If you heard about the diner, ask Nell what she saw. I’ll give you my side, too.';
+      if(resident.id===1)return 'If you heard about the diner, ask Leia what she saw. I’ll give you my side, too.';
     }
     return '';
   }
@@ -610,22 +799,22 @@ const Town = (() => {
     const topics=[];
     if(resident.id===5)topics.push({id:'nell',label:'What happened at the diner?'});
     if(resident.id===1){
-      topics.push({id:rumor.heardByKit?'backlash':'kit',label:rumor.heardByKit?'What did you hear about me?':'Ask Kit about the shift'});
+      topics.push({id:rumor.heardByKit?'backlash':'kit',label:rumor.heardByKit?'What did you hear about me?':'Ask Darrow about the shift'});
       if(rumor.passedBy===null&&!rumor.confidence&&rumor.reports.some(report=>report.id==='kit'))
-        topics.push({id:'reference',label:'Keep Kit’s side private'});
+        topics.push({id:'reference',label:'Keep Darrow’s side private'});
     }
-    if(resident.id===-1)topics.push({id:'rosa',label:'Ask Rosa what happened'});
+    if(resident.id===-1)topics.push({id:'rosa',label:'Ask Jessica what happened'});
     if([0,2,3,4].includes(resident.id)&&rumor.passedBy===null&&!rumor.confidence&&rumor.reports.some(report=>report.id==='nell'))
-      topics.push({id:'spread',label:'Repeat the story about Kit'});
+      topics.push({id:'spread',label:'Repeat the story about Darrow'});
     return topics;
   }
   function passRumor(s,resident){
     const rumor=s.rumors;
     if(![0,2,3,4].includes(resident.id)||rumor.passedBy!==null||rumor.confidence||dressMessage(s)||hygiene(s).level===2)return '';
-    note(s,'You repeated the story about Kit to '+resident.name+'.');
+    note(s,'You repeated the story about Darrow to '+resident.name+'.');
     rumor.passedBy=resident.id;
     rumor.deliveryTick=s.tick+60;
-    return 'Kit stole a shift? I’ll ask around.';
+    return 'Darrow stole a shift? I’ll ask around.';
   }
   function discussRumor(s,resident,id){
     if(dressMessage(s))return dressMessage(s);
@@ -659,8 +848,8 @@ const Town = (() => {
     if(a.id===2&&s.player.published)return 'My name is in the paper now. I’ll tell the council exactly what I saw.';
     if(a.id===2)return 'I printed three invoices for the same 40 lunches. The Corp’s ledger will show what they charged. Meet me at the Newspaper and we’ll check my copies.';
     if(a.id===4)return 'The Town Hall can write an ordinance if someone brings proof.';
-    if(a.id===1)return s.rumors.heardByKit&&!a.social?.madePeace?'I heard what you said about my shift.':'I boxed forty lunches. Ask Rosa why the paperwork said more.';
-    return s.player.rank?'The diner’s cook walked out over a delivery slip. Ask Rosa about it.':'Rosa needs a cook. Ask her what happened before you take the shift.';
+    if(a.id===1)return s.rumors.heardByKit&&!a.social?.madePeace?'I heard what you said about my shift.':'I boxed forty lunches. Ask Jessica why the paperwork said more.';
+    return s.player.rank?'The diner’s cook walked out over a delivery slip. Ask Jessica about it.':'Jessica needs a cook. Ask her what happened before you take the shift.';
   }
   function advancePeriod(s){
     if(s.player.ending)return;
@@ -900,6 +1089,7 @@ const Town = (() => {
     if(food.food){
       p.foodReserve=Math.min(ticksPerDay,Math.max(0,foodTicks(s))+ticksPerDay*food.food/100);
       p.lastMeal=s.time;
+      p.hasEaten=true;
     }
     const gain=foodGain(s,food);
     p.foodEnergy+=gain;
@@ -992,7 +1182,7 @@ const Town = (() => {
     const p=s.player;
     if(p.rank!==1||p.shiftPromise?.status==='pending')return false;
     p.shiftPromise={start:clock(s).day*ticksPerDay,status:'pending'};
-    note(s,'You promised Rosa you’d work tomorrow at 8 AM.');
+    note(s,'You promised Jessica you’d work tomorrow at 8 AM.');
     return true;
   }
   function corporateInterview(s,answer){
@@ -1004,7 +1194,7 @@ const Town = (() => {
     if(answer!==1)return 'Recruiter: We need someone who checks the records carefully. You can try again.';
     if(p.shiftPromise?.status==='pending'){
       p.shiftPromise.status='released';
-      note(s,'Rosa gave your opening shift to Kit when you took the office job.');
+      note(s,'Jessica gave your opening shift to Darrow when you took the office job.');
     }
     if(storyEvents[s.storyEvent]?.stage==='first_job')s.storyEvent=null;
     p.rank=2;p.shifts=0;
@@ -1040,7 +1230,7 @@ const Town = (() => {
     const p=s.player,notes=[];
     if(p.deliverySlip)notes.push('Diner receipt · 40 lunches packed for Route 63.');
     if(p.contractRead)notes.push('Library · The town authorized one delivery of 40 lunches on Route 63.');
-    if(p.paperLead)notes.push('Bea’s invoices · The same delivery was billed three times.');
+    if(p.paperLead)notes.push('Alia’s invoices · The same delivery was billed three times.');
     if(p.ledgerRead)notes.push('The Corp ledger · The town paid for 120 lunches. Eighty were never delivered.');
     if(p.published)notes.push('Newspaper · The invoices are public and a source will testify.');
     if(p.ordinance)notes.push('Town Hall · The council voted for public bids. Decide whether to sign your testimony or lead the company.');
@@ -1054,13 +1244,13 @@ const Town = (() => {
     if(p.evidence){
       if(councilWitness(s))return {text:'Present the records and your witness at Town Hall.',room:6};
       if(s.storyEvent==='quiet_witness')return {text:'Meet the contractor at Town Hall before the vote.',room:6};
-      return {text:s.rumors.passedBy===null?'Earn a resident’s trust (2/3) or ask Kit about the shift and keep their story private.':'Earn another resident’s trust (2/3) to get a witness. Kit heard you repeated the rumor.',room:null};
+      return {text:s.rumors.passedBy===null?'Earn a resident’s trust (2/3) or ask Darrow about the shift and keep their story private.':'Earn another resident’s trust (2/3) to get a witness. Darrow heard you repeated the rumor.',room:null};
     }
-    if(!p.deliverySlip&&!s.rumors.reports.some(r=>r.id==='rosa'))return {text:'Ask Rosa at the Diner why the cook walked out.',room:0};
+    if(!p.deliverySlip&&!s.rumors.reports.some(r=>r.id==='rosa'))return {text:'Ask Jessica at the Diner why the cook walked out.',room:0};
     if(skill(p,'intelligence')<30)return {text:'Check the Route 63 contract at the Library. Reach 30 intelligence ('+skill(p,'intelligence')+'/30).',room:14};
     const trust=friendship(s,s.people.find(a=>a.id===2));
-    if(trust<2)return {text:'Befriend Bea in the purple shirt ('+trust+'/2). She printed the invoices. Look for her outside during the day.',room:null};
-    return {text:'Compare Bea’s invoices with the public records at the Newspaper.',room:10};
+    if(trust<2)return {text:'Befriend Alia in the purple shirt ('+trust+'/2). She printed the invoices. Look for her outside during the day.',room:null};
+    return {text:'Compare Alia’s invoices with the public records at the Newspaper.',room:10};
   }
   function objective(s){
     const p=s.player;
@@ -1077,12 +1267,12 @@ const Town = (() => {
         if(!presentable(s))return {text:'Wash your outfit before interviewing at The Corp.',room:11};
         return {text:'Take your temp reference to The Corp for a clerk interview.',room:1};
       }
-      if(s.issue<(p.retryAt||0))return {text:'While Rosa thinks it over, try the Temp Agency for paid work.',room:12};
-      return {text:'Talk to Rosa about the opening at the Diner.',room:0};
+      if(s.issue<(p.retryAt||0))return {text:'While Jessica thinks it over, try the Temp Agency for paid work.',room:12};
+      return {text:'Talk to Jessica about the opening at the Diner.',room:0};
     }
     if(p.rank===1){
       if(p.shiftPromise?.status==='missed'&&s.time<p.shiftPromise.start+240*ticksPerMinute&&!dinerExperience(s))
-        return {text:'Kit covered the opening. Come back at noon or study at the Library.',room:14};
+        return {text:'Darrow covered the opening. Come back at noon or study at the Library.',room:14};
       if(!p.accountOpen&&!dinerExperience(s))return {text:'Open a free checking account at the Bank, east of the Doctor.',room:9};
       if(p.shiftPromise?.status==='pending'&&s.time>=p.shiftPromise.start)return {text:'Start your promised shift at the Diner by 8:30 AM.',room:0};
       if(!dinerExperience(s))return p.energy<balance.shifts[1].energy?
@@ -1152,7 +1342,7 @@ const Town = (() => {
     const room=corporate?1:0;
     const promise=p.shiftPromise;
     if(!corporate&&promise?.status==='missed'&&s.time<promise.start+240*ticksPerMinute){
-      return 'Kit is covering the opening shift. Come back at noon.';
+      return 'Darrow is covering the opening shift. Come back at noon.';
     }
     const conflict=shiftConflict(s,room,hours*60);
     if(conflict)return conflict;
@@ -1162,7 +1352,7 @@ const Town = (() => {
     const kept=!corporate&&promise?.status==='pending'&&s.time>=promise.start;
     if(kept){
       promise.status='kept';
-      note(s,'Rosa remembers that you kept your word and showed up for the opening shift.');
+      note(s,'Jessica remembers that you kept your word and showed up for the opening shift.');
     }
     recordShift(s,room,hours*60);
     payWages(p,pay,!corporate);p.shifts++;
@@ -1172,11 +1362,11 @@ const Town = (() => {
     let clue='';
     if(!corporate&&!p.deliverySlip){
       p.deliverySlip=true;
-      clue=' Rosa hands you a receipt for 40 lunches. “They wanted me to sign for 120. Check Route 63 at the Library.” Open the rumor notebook to investigate.';
+      clue=' Jessica hands you a receipt for 40 lunches. “They wanted me to sign for 120. Check Route 63 at the Library.” Open the rumor notebook to investigate.';
     }else if(corporate&&p.rank===2&&p.shifts===1){
       clue=' Three Route 63 payments have the same date. Only managers can open the expense ledger.';
     }
-    return (kept?'Rosa: Thanks for keeping your word. ':'')+'Shift complete. +$'+money(pay)+(corporate?'.':' deposited to checking.')+' Shifts at this rank: '+p.shifts+'.'+clue;
+    return (kept?'Jessica: Thanks for keeping your word. ':'')+'Shift complete. +$'+money(pay)+(corporate?'.':' deposited to checking.')+' Shifts at this rank: '+p.shifts+'.'+clue;
   }
   function train(s,stat,activity,label){
     const p=s.player;
@@ -1192,8 +1382,8 @@ const Town = (() => {
     return label+' is now '+p[stat]+'.';
   }
   const storyEvents={
-    extra_shift:{minutes:120,energy:12,pay:minimumPay(120),benefit:'+1 diner shift',stage:'first_job',room:0,label:'Cover a short shift',text:'Rosa needs help packing the next delivery.'},
-    market_favor:{minutes:45,energy:6,pay:minimumPay(45),benefit:'+2 charisma',stage:'first_job',room:3,label:'Help June with a rush order',text:'June has a rush order going out and nobody to pack it.'},
+    extra_shift:{minutes:120,energy:12,pay:minimumPay(120),benefit:'+1 diner shift',stage:'first_job',room:0,label:'Cover a short shift',text:'Jessica needs help packing the next delivery.'},
+    market_favor:{minutes:45,energy:6,pay:minimumPay(45),benefit:'+2 charisma',stage:'first_job',room:3,label:'Help Virginia with a rush order',text:'Virginia has a rush order going out and nobody to pack it.'},
     quiet_witness:{minutes:30,energy:6,benefit:'Gain a witness for Town Hall',stage:'ledger',room:6,label:'Meet the witness',text:'A former contractor is waiting at the Town Hall with a story to tell.'},
     review_ledger:{minutes:45,energy:6,benefit:'+4 intelligence',stage:'ledger',room:1,label:'Cross-check the ledger',text:'An old invoice at The Corp may help explain the ghost contracts.'}
   };
@@ -1240,8 +1430,8 @@ const Town = (() => {
     s.storyEvent=null;
     if(pay)recordShift(s,room,event.minutes);
     advanceClock(s,ticksPerMinute*event.minutes);
-    if(id==='extra_shift'){payWages(p,pay,true);p.shifts++;return 'You helped Rosa through the rush. +$'+money(pay)+' and one diner shift of experience.';}
-    if(id==='market_favor'){payWages(p,pay);p.charisma+=2;return 'June paid you $'+money(pay)+'. Charisma +2.';}
+    if(id==='extra_shift'){payWages(p,pay,true);p.shifts++;return 'You helped Jessica through the rush. +$'+money(pay)+' and one diner shift of experience.';}
+    if(id==='market_favor'){payWages(p,pay);p.charisma+=2;return 'Virginia paid you $'+money(pay)+'. Charisma +2.';}
     if(id==='quiet_witness'){p.hasWitness=true;return 'The contractor agrees to testify at the council hearing.';}
     p.intelligence+=4;
     return 'The extra invoice confirms your evidence. Intelligence +4.';
@@ -1450,20 +1640,20 @@ const Town = (() => {
     if(index===0)return newspaperHeadline(s)+'.';
     if(index===1){
       if(p.evidence)return 'You already have records the paper can verify.';
-      if(!willing(s,source)||friendship(s,source)<2)return 'Bea has worked with old print records. Get to know her before asking her to share them.';
-      if(skill(p,'intelligence')<30)return 'Match Bea’s invoices to the public records. Study at the Library until you reach 30 intelligence.';
+      if(!willing(s,source)||friendship(s,source)<2)return 'Alia has worked with old print records. Get to know her before asking her to share them.';
+      if(skill(p,'intelligence')<30)return 'Match Alia’s invoices to the public records. Study at the Library until you reach 30 intelligence.';
       if(!serviceFits(s,10,45))return 'Come back when we have 45 minutes before closing.';
       if(!exert(p,6))return tired;
       advanceClock(s,45*ticksPerMinute);
       p.evidence=true;
       p.paperLead=true;p.followCase=true;s.storyEvent=null;
-      note(s,'You matched Bea’s invoices to contracts in the town records.');
-      return 'Bea’s invoices show the same 40 lunches billed three times. She’ll go on the record. Ask us to publish when you’re ready.';
+      note(s,'You matched Alia’s invoices to contracts in the town records.');
+      return 'Alia’s invoices show the same 40 lunches billed three times. She’ll go on the record. Ask us to publish when you’re ready.';
     }
     if(index!==2)return 'You can read the paper or bring in a tip.';
     if(p.published)return 'We already ran the story. The next move is at Town Hall.';
     if(!p.evidence)return 'Bring records we can verify before we print an accusation.';
-    if(!p.hasWitness&&!s.rumors.confidence&&(!willing(s,source)||friendship(s,source)<2))return 'We need someone who knows how these contracts worked. Talk to Bea or bring a witness.';
+    if(!p.hasWitness&&!s.rumors.confidence&&(!willing(s,source)||friendship(s,source)<2))return 'We need someone who knows how these contracts worked. Talk to Alia or bring a witness.';
     p.published=true;p.followCase=true;s.storyEvent=null;
     p.hasWitness=true;
     note(s,'The Newspaper published your findings. Its source will testify at Town Hall.');
@@ -1564,7 +1754,7 @@ const Town = (() => {
       const result=train(s,'intelligence',activity,'Intelligence');
       if(p.intelligence===before||p.contractRead)return result;
       p.contractRead=true;
-      return result+' The Route 63 contract authorizes one delivery of 40 lunches. Bea printed the invoices. Check your rumor notebook.';
+      return result+' The Route 63 contract authorizes one delivery of 40 lunches. Alia printed the invoices. Check your rumor notebook.';
     }
     if(room===6){
       if(!p.evidence)return 'The ledger is The Corp’s expense book. As a manager, inspect it at The Corp, or verify the invoices at the Newspaper. Bring proof and a witness for a vote.';
@@ -1626,6 +1816,6 @@ const Town = (() => {
     note(s,'You earned $'+pay+' at '+places[room].name+'.');
     return 'Work complete. +$'+money(pay);
   }
-  return {create,expireChase,worldTime,joinWorld,syncWorld,night,emotes,emote,station,punchCost,inReach,punch,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
+  return {create,traffic,stepTraffic,avenue,carHalfWidth,fart,bellyRub,fartCloud,fartDuration,expireChase,worldTime,joinWorld,syncWorld,night,emotes,emote,station,punchCost,inReach,punch,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
 })();
 if(typeof module!=='undefined')module.exports=Town;

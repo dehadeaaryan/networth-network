@@ -174,7 +174,9 @@ test('HTTP access requires an operator grant and a live session',async t=>{
   for(const path of ['/api/signup','/api/register','/api/player']){
     assert.equal((await request(path,'POST')).statusCode,401);
   }
-  assert.equal((await request('/game/play.js')).statusCode,401);
+  for(const asset of ['/game/play.js','/game/music.js','/game/audio.js','/accounts.cjs','/.env']){
+    assert.equal((await request(asset)).statusCode,401);
+  }
   assert.equal((await request('/api/login','POST')).statusCode,401);
   assert.equal((await db.query('SELECT id FROM players')).rows.length,0);
   await (await accounts(db,false)).provision('friend','test only password');
@@ -184,6 +186,32 @@ test('HTTP access requires an operator grant and a live session',async t=>{
   const cookie=login.headers['set-cookie'][0].split(';')[0];
   assert.equal((await request('/game/play.js','GET',cookie)).statusCode,200);
   assert.equal((await request('/api/register','POST',cookie)).statusCode,404);
+  // Only the session controls which save may be edited, including from the run editor.
+  const {once}=require('node:events');
+  const WebSocket=require('ws');
+  await (await accounts(db,false)).provision('neighbor','another test password');
+  const ws=new WebSocket('ws://127.0.0.1:'+server.address().port+'/live',{
+    origin,headers:{host:new URL(origin).host,cookie}
+  });
+  t.after(()=>ws.terminate());
+  const [welcome]=await once(ws,'message',{signal:AbortSignal.timeout(3000)});
+  assert.equal(JSON.parse(welcome).username,'friend');
+  const state=T.create();
+  state.player.cash=123;
+  const save=()=>ws.send(JSON.stringify({type:'save',username:'neighbor',id:2,state}));
+  save();
+  const read=async()=> (await db.query('SELECT username,progress FROM players ORDER BY id')).rows;
+  for(let i=0;i<50&&!(await read())[0].progress;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  const rows=await read();
+  assert.equal(rows[0].progress.state.player.cash,123);
+  assert.equal(rows[1].progress,null);
+  await db.query("UPDATE players SET approved=false WHERE username='friend'");
+  const closed=once(ws,'close',{signal:AbortSignal.timeout(3000)});
+  state.player.cash=77;
+  save();
+  assert.equal((await closed)[0],4002);
+  assert.equal((await read())[0].progress.state.player.cash,123);
+  await db.query("UPDATE players SET approved=true WHERE username='friend'");
   assert.equal((await request('/api/logout','POST',cookie)).statusCode,200);
   assert.equal((await request('/game/play.js','GET',cookie)).statusCode,401);
 });

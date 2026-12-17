@@ -129,9 +129,9 @@ test('insults cost trust and apologies take time to repair it',()=>{
   assert.equal(T.friendship(s,a),2);
 });
 
-test('typed gossip travels only after confirmation, then Kit remembers who spread it',()=>{
+test('typed gossip travels only after confirmation, then Darrow remembers who spread it',()=>{
   const {s,a,say,accept}=conversation(0,1);
-  say('I heard Kit stole someone’s shift');
+  say('I heard Darrow stole someone’s shift');
   assert.equal(s.rumors.passedBy,null);
   accept();
   assert.equal(s.rumors.passedBy,a.id);
@@ -167,7 +167,7 @@ test('food directions, lunch invitations, and oversized amounts stay distinct',(
   assert.equal(session.offer.amount,5);
 });
 
-test('Bea’s old greeting stays in the archive but never enters new AI context',()=>{
+test('Alia’s old greeting stays in the archive but never enters new AI context',()=>{
   const bea=T.create().people[2];
   const long='Hello there. I’m just taking a quick break from counting my coins—every bit I save on Networth Avenue brings me closer to finally ordering that printing press. You\'re dressed quite comfortably today; are you off to train at the gym, or perhaps looking for work stocking shelves at the market?';
   const old=[{role:'user',content:'hii'},{role:'assistant',content:long}];

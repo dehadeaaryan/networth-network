@@ -44,13 +44,14 @@
 <div class="hud hud-top">
   <div class="hud-panel hud-status"><strong id="clock"></strong><strong id="cash">$69</strong><span id="net-worth"></span></div>
   <nav class="hud-tools" aria-label="Game controls">
-    <span class="tool" data-tooltip="Debug (F2)"><button id="debug-open" class="icon-button" aria-label="Debug" hidden>⚙</button></span>
+    <span class="tool" data-tooltip="Fart (G)"><button id="fart" class="icon-button" aria-label="Fart" aria-keyshortcuts="G"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h11a4 4 0 1 0-4-4M4 14h14a3 3 0 1 0-3-3M6 18h6a2 2 0 1 1-2 2"/></svg></button></span>
     <span class="tool" data-tooltip="Emotes (V)"><button id="emote-open" class="icon-button" aria-label="Emotes" aria-keyshortcuts="V" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 6 8 0M9 9v1m6-1v1"/></svg></button></span>
     <span class="tool" data-tooltip="Backpack"><button id="backpack" class="icon-button" aria-label="Backpack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M5 10a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-9zm3 3h8v4H8z"/></svg></button></span>
     <span class="tool" data-tooltip="Schedule"><button id="schedule-open" class="icon-button" aria-label="Schedule"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v4m8-4v4M4 10h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 14h2m4 0h2m-8 3h2"/></svg></button></span>
     <span class="tool" data-tooltip="Rumor notebook"><button id="rumor-open" class="icon-button" aria-label="Rumor notebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M5 5v14M9 7h6m-6 4h6"/></svg></button></span>
     <span class="tool" data-tooltip="Town activity"><button id="activity-open" class="icon-button" aria-label="Town activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></span>
     <span class="tool" data-tooltip="Sleep outside · up to 3 health lost"><button id="street-sleep" class="icon-button" aria-label="Sleep outside"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h6l-6 7h6m3 0h5l-5 6h5"/></svg></button></span>
+    <span class="tool" data-tooltip="Sound settings"><button id="music" class="icon-button" aria-haspopup="dialog" aria-label="Sound settings">♫</button></span>
     <span class="tool" data-tooltip="Dark mode"><button id="theme" class="icon-button" aria-pressed="true" aria-label="Dark mode"></button></span>
     <span class="tool" data-tooltip="Enter fullscreen"><button id="fullscreen" class="icon-button" aria-label="Enter fullscreen"></button></span>
     <span class="tool" data-tooltip="Pause"><button id="pause" class="icon-button" aria-label="Pause"></button></span>
@@ -72,6 +73,15 @@
 </div>
 </div>
 </main>
+<dialog id="sound-settings" aria-labelledby="sound-title">
+  <form method="dialog">
+    <header><h2 id="sound-title">Sound settings</h2><button>Done</button></header>
+    <label for="music-level">Music · Window Seat <output id="music-value"></output></label>
+    <div><input id="music-level" type="range" min="0" max="100" value="15"><button type="button" id="music-mute">Mute</button></div>
+    <label for="effects-level">Sound effects <output id="effects-value"></output></label>
+    <div><input id="effects-level" type="range" min="0" max="100" value="45"><button type="button" id="effects-mute">Mute</button></div>
+  </form>
+</dialog>
 <dialog id="emote-wheel" aria-label="Choose an emote">
   <button id="emote-cancel" aria-label="Cancel emote" autofocus><strong id="emote-name">Emotes</strong><small>Cancel</small></button>
 </dialog>
@@ -100,7 +110,7 @@
   <button id="schedule-close">Done</button>
 </dialog>
 <dialog id="local-interview" aria-labelledby="interview-title">
-  <h2 id="interview-title">Interview with Rosa</h2>
+  <h2 id="interview-title">Interview with Jessica</h2>
   <p id="interview-question"></p>
   <div id="interview-answers"></div>
   <button id="interview-close">Back</button>
@@ -123,14 +133,11 @@
   <canvas id="cutscene-art" width="240" height="96" aria-hidden="true"></canvas>
 </dialog>
 <dialog id="debug" aria-labelledby="debug-title">
-  <h2 id="debug-title">Debug controls</h2>
   <form id="debug-form">
+    <header><h2 id="debug-title">Run editor</h2><small id="debug-mode"></small></header>
+    <nav id="debug-tabs" aria-label="Editor sections"></nav>
     <div id="debug-fields"></div>
-    <div class="debug-actions">
-      <button type="submit">Apply changes</button>
-      <button type="button" id="debug-hire">Skip interview</button>
-      <button type="button" id="debug-close">Done</button>
-    </div>
+    <footer><button type="button" id="debug-reset">Reset edits</button><button type="button" id="debug-close">Cancel</button><button type="submit">Apply changes</button></footer>
   </form>
 </dialog>
 <dialog id="inventory" aria-labelledby="inventory-title">
@@ -163,4 +170,4 @@
   <p id="case-next"></p>
   <button id="track-case"></button>
 </section><p id="rumor-empty">Ask residents about the fight at the Diner. Their accounts will appear here.</p><ol id="rumor-entries"></ol><form method="dialog"><button>Done</button></form></dialog>
-<script src="game/town.js"></script><script src="game/draw.js"></script><script src="game/social.js"></script><script src="game/online.js"></script><script src="game/play.js"></script></html>
+<script src="game/town.js"></script><script src="game/draw.js"></script><script src="game/social.js"></script><script src="game/online.js"></script><script src="game/audio.js"></script><script src="game/play.js"></script></html>

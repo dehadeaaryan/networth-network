@@ -40,7 +40,7 @@ function attachLive(server,db,accounts,allowed){
       ws.send(JSON.stringify({type:'join',username,elapsed:elapsed(),seed:accounts.epoch>>>0,save:rows[0].progress}));
     }).catch(()=>ws.close(1011));
     ws.on('message',async raw=>{
-      if(!ready||players.get(id)!==ws)return;
+      if(!ready||players.get(id)!==ws||ws.readyState!==ws.OPEN)return;
       if(++messages>600)return ws.close(1008);
       try{
         const data=JSON.parse(raw);
@@ -50,13 +50,20 @@ function attachLive(server,db,accounts,allowed){
           // Private, client-owned saves never determine another player's stats.
           const chaseUntil=elapsed()+Math.max(0,Math.min(60000,Number(data.chaseLeft)||0));
           const save=data.state?{state:data.state,chaseUntil}:null;
-          await db.query('UPDATE players SET progress=$1 WHERE id=$2',[save?JSON.stringify(save):null,id]);
+          if(data.state!==null&&(!Array.isArray(data.state?.people)||!data.state.player||
+            !Number.isFinite(data.state.player.x)||!Number.isFinite(data.state.player.y)))return;
+          const result=await db.query(`UPDATE players SET progress=$1 WHERE id=$2 AND approved
+            AND EXISTS (SELECT 1 FROM sessions WHERE player_id=$2 AND token_hash=$3 AND expires>now())`,
+            [save?JSON.stringify(save):null,id,ws.session]);
+          if(!result.rowCount)ws.close(4002,'Signed out');
         }else if(data.type==='hide')ws.actor=null;
         else if(data.type==='move'){
           const {x,y,outfit,bottom,seated,emote}=data;
           const b=T.bounds;
           if(!Number.isFinite(x)||!Number.isFinite(y)||x<b.left||x>b.right||y<b.top||y>b.bottom)return;
-          if(!Object.hasOwn(T.outfits,outfit)||!Object.hasOwn(T.outfits,bottom))return;
+          if(typeof outfit!=='string'||typeof bottom!=='string'||
+            !Object.hasOwn(T.outfits,outfit)||!Object.hasOwn(T.outfits,bottom)||
+            T.outfits[outfit].bottom||(bottom!=='none'&&!T.outfits[bottom].bottom))return;
           ws.actor={username,x,y,outfit,bottom,seated:!!seated,emote:T.emotes.includes(emote)?emote:null};
         }
       }catch{ws.close(1008);}

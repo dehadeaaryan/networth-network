@@ -15,9 +15,9 @@ An online night’s sleep takes 60 seconds. During the day you can nap once for 
 
 You start at the bus stop with $69. Use WASD, arrow keys, or tap to move. The camera follows you around Main Street and the surrounding streets. Walk up to a shop entrance to enter automatically. Press Escape or Back to street to leave. The Fullscreen button expands the game to fill the display when supported.
 
-On the street, hold V, point at an emote and release V. You can also tap V or the smiley button, then pick a slice, press 1–8 or use the arrow keys and Enter. Escape cancels. Nearby residents who can see you dance might join in. Friends are more likely to join.
+On the street, hold V, point at an emote and release V. You can also tap V or the smiley button, then pick a slice, press 1–8 or use the arrow keys and Enter. Escape cancels. Nearby residents who can see you react to all eight emotes. Friends are more likely to join a dance, return a heart or comfort you when you cry.
 
-Start at the Clothes Shop. Pick up a free tee and pants or combine a top with jeans, shorts or a skirt before talking to residents or applying for work. Follow the argument to the Diner and talk to Rosa, the owner, for an interview. Rosa can reply through OpenRouter, or you can use answer choices if chat is unavailable. If she turns you down, wait two periods and ask residents for spare change in the meantime. Buy baggy pants from the Clothes Shop or earn a friend's reference to make a better first impression. Get to know residents over multiple periods to unlock gossip. Work two diner shifts and interview at The Corp. From there, earn promotions, bring evidence and a trusted witness to the Town Hall, and change how the town does business. Reloading Solo starts a new story while keeping each resident’s conversation history in this browser.
+Start at the Clothes Shop. Pick up a free tee and pants or combine a top with jeans, shorts or a skirt before talking to residents or applying for work. Follow the argument to the Diner and talk to Jessica, the owner, for an interview. Jessica can reply through OpenRouter, or you can use answer choices if chat is unavailable. If she turns you down, wait two periods and ask residents for spare change in the meantime. Buy baggy pants from the Clothes Shop or earn a friend's reference to make a better first impression. Get to know residents over multiple periods to unlock gossip. Work two diner shifts and interview at The Corp. From there, earn promotions, bring evidence and a trusted witness to the Town Hall, and change how the town does business. Reloading Solo starts a new story while keeping each resident’s conversation history in this browser.
 
 Tap a bench to sit, or approach it and press E. Rest restores one energy per game minute, up to five per day. Move to stand. Route 63 has five stops marked in cyan on the minimap. Use Schedule to walk to the nearest one. Walk into a shelter to open the destination menu. You can also tap the shelter or press E at a stop. A ride costs $3–$5 in wallet cash based on distance and drops you outside immediately. The newspaper box shows the headline, and five trees marked with red apples each give one apple per day.
 
@@ -27,9 +27,9 @@ Press **F** or choose Punch near a resident. An officer leaves the Police Statio
 
 ## Route 63 and the missing lunches
 
-The diner packed 40 lunches, but the delivery slip said 120. Open the Rumor notebook to switch between tracking your career and investigating the discrepancy. Rosa explains the argument, Kit can confirm what was packed, and the Library holds the town’s original contract.
+The diner packed 40 lunches, but the delivery slip said 120. Open the Rumor notebook to switch between tracking your career and investigating the discrepancy. Jessica explains the argument, Darrow can confirm what was packed, and the Library holds the town’s original contract.
 
-You can earn Bea’s trust and check her invoices at the Newspaper without ever joining The Corp. Alternatively, qualify as a manager and inspect the expense ledger. A witness must support your evidence at Town Hall. After the vote, sign your testimony for the whistleblower ending or keep working toward CEO and cancel the duplicate contracts yourself.
+You can earn Alia’s trust and check her invoices at the Newspaper without ever joining The Corp. Alternatively, qualify as a manager and inspect the expense ledger. A witness must support your evidence at Town Hall. After the vote, sign your testimony for the whistleblower ending or keep working toward CEO and cancel the duplicate contracts yourself.
 
 The Schedule routes you to any storefront. In Solo, closed doors let you wait until opening and preview health costs or missed commitments. Waiting counts as time awake.
 
@@ -39,7 +39,7 @@ The Diner pays California’s 2026 statewide minimum of $16.90 per hour, or $67.
 
 Open a free checking account at the Bank before working a diner shift. The Bank is east of the main block, past the Doctor, on the north side of the road. Diner pay goes straight into checking. The wallet holds $150 and the bank can hold the rest. Businesses close at their local hours, and a closed doorway shows the next opening time. Town Hall hosts the vote on The Corp’s contracts. Its expense ledger is a book of payments that exposes fake contracts. Inspect it as a manager at The Corp, or work with the newspaper to bring evidence to the council.
 
-Use the Schedule to find services around town. The Temp Agency offers one two-hour assignment per day, with a start deadline and the option to release it. Two completed gigs qualify you for a reference and count toward a Corp interview. The Laundromat offers a $4 wash and a 24-hour interview bonus. At the Newspaper, earn Bea’s confidence and study the public records to corroborate her invoices, or bring the ledger yourself. Publishing with a source willing to testify opens a path to Town Hall and the whistleblower ending.
+Use the Schedule to find services around town. The Temp Agency offers one two-hour assignment per day, with a start deadline and the option to release it. Two completed gigs qualify you for a reference and count toward a Corp interview. The Laundromat offers a $4 wash and a 24-hour interview bonus. At the Newspaper, earn Alia’s confidence and study the public records to corroborate her invoices, or bring the ledger yourself. Publishing with a source willing to testify opens a path to Town Hall and the whistleblower ending.
 
 
 ## Daily needs
@@ -48,7 +48,7 @@ You start with 65% Food, enough to last from 8 AM until 11:36 PM. A full bar las
 
 Below 30% Food, walking gradually slows to 60% speed at empty. The stronger exhaustion penalty overrides hunger. The backpack shows the remaining time and your current walking pace.
 
-The display gradually loses color as energy falls. Above 60% it stays crisp. From 30–60% it softens slightly, from 10–29% it dims further, and below 10% the scenery blurs and ripples from side to side. Walking slows to a quarter of normal below 10% unless debug speed is boosted. At zero energy you die, the camera pulls back, and a fresh run starts automatically at the bus stop. Keep at least one energy point in reserve. Reduced motion disables the sway.
+The display gradually loses color as energy falls. Above 60% it stays crisp. From 30–60% it softens slightly, from 10–29% it dims further, and below 10% the scenery blurs and ripples from side to side. Walking slows to a quarter of normal below 10%. At zero energy you die, the camera pulls back, and a fresh run starts automatically at the bus stop. Keep at least one energy point in reserve. Reduced motion disables the sway.
 
 Walk-in showers at Apartments cost $3 and take 15 minutes. If body odor blocks work and you cannot pay, an emergency shower is free. Renters get a shower on move-in and every midnight. Green waves start after two days without a shower or four days without laundry. Another day overdue on either stops work, interviews and conversations until you clean up. The backpack tracks both timers. If you’re turned away over laundry and short of cash, the Laundromat covers an emergency wash.
 
@@ -90,9 +90,9 @@ In the server terminal, run `npm run player -- gfrkad` with the desired public u
 
 To approve a legacy account, use its existing public name. This sets a new password, keeps the save and clears old sessions. The command refuses to replace accounts that are already approved.
 
-## Debug controls
+## Sound
 
-In Solo, add `?debug=1` to the game URL or press F2 after the opening scene to show **Debug**. Use **Skip interview** for the diner job, or edit cash, energy, health, skills, career rank, shift count, and time. Changes apply to the current run.
+Open ♫ to adjust music and effects independently. Volume and mute settings stay on this device. The original track *Window Seat* loops in both modes. Audio pauses when the tab is hidden.
 
 ## Checks
 

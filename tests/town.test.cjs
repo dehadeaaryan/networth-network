@@ -285,7 +285,7 @@ test('an overnight alarm shortens sleep and reduces energy recovery',()=>{
   assert.equal(s.player.health,78);
 });
 
-test('Rosa’s offline interview leads through hiring to the bank objective',()=>{
+test('Jessica’s offline interview leads through hiring to the bank objective',()=>{
   const s=dressedTown();T.step(s);
   assert.equal(T.objective(s).room,0);
   assert.equal(T.localInterview(s,[0,1,0]),false);
@@ -307,7 +307,7 @@ test('going public is an alternate ending after a successful council vote',()=>{
   assert.equal(T.objective(s).room,null);
 });
 
-test('Rosa records a kept promise or sends Kit when the player misses it',()=>{
+test('Jessica records a kept promise or sends Darrow when the player misses it',()=>{
   const s=dressedTown();T.finishDinerInterview(s,true);T.useRoom(s,9,4);
   assert.equal(T.reserveOpening(s),true);
   assert.equal(T.reserveOpening(s),false);
@@ -316,12 +316,12 @@ test('Rosa records a kept promise or sends Kit when the player misses it',()=>{
   assert.equal(s.player.shiftPromise.status,'kept');
   assert.equal(T.reserveOpening(s),true);
   s.time=s.player.shiftPromise.start+T.ticksPerDay/48;
-  const kit=s.people.find(person=>person.name==='Kit');
+  const kit=s.people.find(person=>person.id===1);
   const shifts=kit.shifts;
   T.step(s);
   assert.equal(s.player.shiftPromise.status,'missed');
   assert.equal(kit.shifts,shifts+1);
-  assert.match(T.useRoom(s,0,3),/Kit is covering/);
+  assert.match(T.useRoom(s,0,3),/Darrow is covering/);
 });
 test('a friend’s reference replaces one required diner shift at The Corp',()=>{
   const s=T.create();T.step(s);
@@ -332,16 +332,16 @@ test('a friend’s reference replaces one required diner shift at The Corp',()=>
   T.useRoom(s,1,2);assert.equal(s.player.rank,2);
 });
 
-test('the notebook keeps conflicting diner accounts and Kit can vouch for discretion',()=>{
+test('the notebook keeps conflicting diner accounts and Darrow can vouch for discretion',()=>{
   const s=dressedTown();
   const [june,kit,,,,nell]=s.people;
   T.step(s);
-  assert.ok(T.streetResidents(s).includes(nell),'Nell is available on the first morning');
+  assert.ok(T.streetResidents(s).includes(nell),'Leia is available on the first morning');
   assert.equal(T.discussRumor(s,june,'spread'),'');
-  assert.match(T.discussRumor(s,nell,'nell'),/heard Kit took/);
+  assert.match(T.discussRumor(s,nell,'nell'),/heard Darrow took/);
   assert.match(T.discussRumor(s,kit,'kit'),/asked me to cover/);
   assert.match(T.discussRumor(s,{id:-1},'rosa'),/already quit/);
-  assert.deepEqual(T.rumorNotebook(s).map(report=>report.source),['Nell','Kit','Rosa']);
+  assert.deepEqual(T.rumorNotebook(s).map(report=>report.source),['Leia','Darrow','Jessica']);
   assert.equal(T.rumorContext(s,kit),'kit');
   assert.match(T.discussRumor(s,kit,'reference'),/fair shot/);
   assert.equal(T.hasReference(s),true);
@@ -349,7 +349,7 @@ test('the notebook keeps conflicting diner accounts and Kit can vouch for discre
   assert.ok(T.rumorNotebook(s).every(report=>report.day===1));
 });
 
-test('gossip gets back to Kit through the resident you told and costs their reference',()=>{
+test('gossip gets back to Darrow through the resident you told and costs their reference',()=>{
   const s=dressedTown();
   const [june,kit,,,,nell]=s.people;
   T.step(s);
@@ -357,12 +357,12 @@ test('gossip gets back to Kit through the resident you told and costs their refe
   T.discussRumor(s,nell,'nell');
   assert.match(T.discussRumor(s,june,'spread'),/ask around/);
   assert.equal(T.discussRumor(s,s.people[2],'spread'),'');
-  assert.equal(T.hasReference(s),true,'Kit has not heard yet');
+  assert.equal(T.hasReference(s),true,'Darrow has not heard yet');
   for(let i=0;i<240;i++)T.step(s);
   assert.match(T.rumorGreeting(s,kit),/what you said/);
   assert.equal(T.hasReference(s),false);
   assert.match(T.discussRumor(s,kit,'backlash'),/putting my name on the line/);
-  assert.equal(T.rumorNotebook(s).at(-1).via,'June');
+  assert.equal(T.rumorNotebook(s).at(-1).via,'Virginia');
   assert.equal(T.rumorContext(s,kit),'backlash');
 });
 
@@ -524,7 +524,7 @@ test('diner meals charge cash, advance time and cannot finish after closing',()=
   assert.equal(s.player.cash,62);
 });
 
-test('June’s order waits for reopening when 45 minutes no longer fit',()=>{
+test('Virginia’s order waits for reopening when 45 minutes no longer fit',()=>{
   const s=dressedTown();
   s.storyEvent='market_favor';
   const minute=T.ticksPerDay/1440;
@@ -752,7 +752,7 @@ test('energy tiers share the same critical threshold for walking and routes',()=
   assert.equal(p.x-start,12);
 });
 
-test('the notebook follows Route 63 from Rosa to the newspaper without a corporate job',()=>{
+test('the notebook follows Route 63 from Jessica to the newspaper without a corporate job',()=>{
   const s=dressedTown(),p=s.player;
   T.step(s);
   p.followCase=true;
@@ -761,8 +761,8 @@ test('the notebook follows Route 63 from Rosa to the newspaper without a corpora
   assert.equal(T.objective(s).room,14);
   for(let i=0;i<3;i++){T.useRoom(s,14,0);waitPeriod(s);}
   assert.match(T.caseNotes(s).join(' '),/40 lunches/);
-  assert.match(T.objective(s).text,/Bea/);
-  const bea=s.people.find(a=>a.name==='Bea');
+  assert.match(T.objective(s).text,/Alia/);
+  const bea=s.people.find(a=>a.name==='Alia');
   T.befriend(s,bea);waitPeriod(s);T.befriend(s,bea);
   assert.equal(T.objective(s).room,10);
   assert.match(T.useRoom(s,10,1),/three times/);
@@ -797,7 +797,7 @@ test('hiring closes the job ad, first shift gives a clue and a career change rel
   assert.equal(p.rank,2);
 });
 
-test('Kit’s discretion matters at the hearing and a broken trust cannot count as a witness',()=>{
+test('Darrow’s discretion matters at the hearing and a broken trust cannot count as a witness',()=>{
   const s=dressedTown(),p=s.player;
   T.step(s);
   p.rank=3;
@@ -838,11 +838,11 @@ test('closed doors distinguish this morning from tomorrow and waiting is not sle
 
 test('casual greetings stay short while actual questions reach the conversation',()=>{
   const bea=T.create().people[2];
-  for(const greeting of ['hii','Heyyy Bea!!','hi 👋','Hello, Bea','yo']){
+  for(const greeting of ['hii','Heyyy Alia!!','hi 👋','Hello, Alia','yo']){
     assert.equal(T.streetGreeting(bea,greeting),'Hey!');
   }
   assert.equal(T.streetGreeting(bea,'hii',true),'Oh hey!');
-  for(const message of ['hi Bea, what happened?','hey, where’s the market?','hi 123','did you say hi?']){
+  for(const message of ['hi Alia, what happened?','hey, where’s the market?','hi 123','did you say hi?']){
     assert.equal(T.streetGreeting(bea,message),'');
   }
 });
@@ -1230,11 +1230,13 @@ test('nearby residents roll once per dance and friends join more often',t=>{
   for(let i=0;i<6;i++)T.step(s);
   assert.ok(s.player.emote.seen.includes(a.id));
   assert.equal(b.emote?.name,'Dance');
+  assert.equal(a.emote?.name,'Clap');
   roll=0;
   while(s.tick<100){
     T.step(s);
-    assert.equal(a.emote,undefined);
+    assert.notEqual(a.emote?.name,'Dance');
   }
+  assert.equal(a.emote,undefined);
   assert.equal(b.emote,undefined);
   assert.equal(s.player.emote,undefined);
 });
@@ -1249,4 +1251,122 @@ test('residents cannot see a dance through the bar',t=>{
   assert.ok(Math.hypot(a.x-s.player.x,a.y-s.player.y)<100);
   assert.ok(!s.player.emote.seen.includes(a.id));
   assert.equal(a.emote,undefined);
+});
+
+test('fart reactions favor friends, scatter runners and expire after three seconds',()=>{
+  const s=T.create();
+  s.player.bag.snacks=1;
+  assert.ok(T.eat(s));
+  s.realMs=1000;
+  const [runner,friend,close,faint]=T.streetResidents(s);
+  Object.assign(runner,{x:402,y:245});
+  s.player.friends={[friend.id]:{level:2},[close.id]:{level:3}};
+  const rolls=[.65,.65,.93,.15];
+  assert.ok(T.fart(s,()=>rolls.shift()));
+  const cloud=T.fartCloud(s);
+  assert.equal(cloud.reactions.get(runner),'flee');
+  assert.equal(cloud.reactions.get(friend),'love');
+  assert.equal(cloud.reactions.get(close),'love');
+  assert.equal(cloud.reactions.get(faint),'faint');
+  const before=faint.x;
+  T.step(s);
+  assert.notEqual(runner.x,402);
+  assert.equal(faint.x,before);
+  assert.equal(T.fartCloud(JSON.parse(JSON.stringify(s))),null);
+  s.realMs=3999;
+  assert.equal(T.fart(s),false);
+  s.realMs=4000;
+  assert.equal(T.fartCloud(s),null);
+  assert.ok(T.fart(s,()=>.99,{[runner.id]:'love'}));
+  assert.equal(T.fartCloud(s).reactions.get(runner),'love');
+});
+
+test('before eating or at empty fullness, the action only triggers a belly rub',()=>{
+  const s=T.create();
+  s.realMs=0;
+  s.player.bag.drink=1;
+  assert.ok(T.eat(s,'drink'));
+  assert.ok(T.fart(s,()=>assert.fail('no reactions while hungry')));
+  assert.equal(T.fartCloud(s),null);
+  assert.ok(T.bellyRub(s));
+  assert.equal(T.fart(s),false);
+  s.realMs=1400;
+  assert.equal(T.bellyRub(s),0);
+  s.player.bag.snacks=1;
+  assert.ok(T.eat(s));
+  assert.ok(T.fart(s));
+  assert.ok(T.fartCloud(s));
+  s.realMs+=3000;
+  s.time+=s.player.foodReserve;
+  assert.ok(T.fart(s));
+  assert.ok(T.bellyRub(s));
+  assert.equal(T.fartCloud(s),null);
+});
+
+test('traffic yields, honks after a short delay, then drives on once the lane clears',()=>{
+  const s=T.create(),car=T.traffic(s)[0],p=s.player;
+  const x=car.x;
+  Object.assign(p,{x:x+42,y:T.avenue(x)+10});
+  for(let i=0;i<8;i++)assert.equal(T.stepTraffic(s),0);
+  assert.ok(T.stepTraffic(s)>.7);
+  assert.ok(car.blocked);
+  assert.equal(car.x,x);
+  for(let i=0;i<40;i++)assert.equal(T.stepTraffic(s),0);
+  p.y+=22;
+  T.stepTraffic(s);
+  assert.ok(car.x>x);
+  assert.ok(!car.blocked);
+});
+
+test('street collisions stop boosted players at cars and pedestrians and separate residents',()=>{
+  const s=T.create(),car=T.traffic(s)[0],p=s.player;
+  Object.assign(p,{x:car.x+40,y:T.avenue(car.x)+10,speedMultiplier:8});
+  T.walk(s,{x:p.x-24,y:p.y},24);
+  assert.ok(p.x>=car.x+T.carHalfWidth+6);
+  p.y+=40;
+  const [a,b]=s.people;
+  for(const person of [a,b])Object.assign(person,{x:p.x+16,y:p.y});
+  T.walk(s,{x:p.x+24,y:p.y},24);
+  assert.ok(a.x-p.x>=14);
+  T.stepTraffic(s);
+  assert.ok(Math.hypot(a.x-b.x,(a.y-b.y)*1.4)>=14);
+  s.visitors=[{remote:true,x:p.x-16,y:p.y}];
+  T.walk(s,{x:p.x-24,y:p.y},24);
+  assert.ok(p.x-s.visitors[0].x>=14);
+});
+
+test('punched residents stay down for a random one to three seconds before reacting',()=>{
+  for(const [roll,ticks] of [[0,20],[.5,40],[.999,60]]){
+    const s=T.create(),a=s.people[0],p=s.player;
+    Object.assign(a,{x:p.x+16,y:p.y});
+    assert.ok(T.punch(s,a,()=>roll));
+    assert.equal(a.wakeAt,ticks);
+    for(let i=1;i<ticks;i++)T.step(s);
+    assert.equal(a.x,p.x+16);
+    assert.equal(p.health,80);
+    assert.equal(T.punch(s,a),false);
+    T.step(s);
+    assert.equal(p.health,75);
+  }
+});
+
+test('all eight emotes get a visible, friendship-sensitive response that expires',t=>{
+  const responses={
+    Wave:['Wave','Shrug'],Dance:['Dance','Clap'],Laugh:['Laugh','Shrug'],Heart:['Heart','Wave'],
+    Cheer:['Cheer','Clap'],Shrug:['Laugh','Shrug'],Clap:['Dance','Clap'],Cry:['Heart','Cry']
+  };
+  t.mock.method(Math,'random',()=>.6);
+  for(const name of T.emotes){
+    const s=T.create(),[friend,stranger]=s.people;
+    Object.assign(friend,{x:344,y:245});
+    Object.assign(stranger,{x:409,y:245});
+    s.player.friends={[friend.id]:{level:3}};
+    T.emote(s,name);
+    const end=s.player.emote.end;
+    for(let i=0;i<12;i++)T.step(s);
+    assert.deepEqual([friend.emote.name,stranger.emote.name],responses[name]);
+    assert.ok(friend.emote.start<stranger.emote.start);
+    while(s.tick<end)T.step(s);
+    assert.ok(!friend.emote&&!stranger.emote);
+  }
 });

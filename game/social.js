@@ -113,7 +113,7 @@ const Social = ((T)=>{
     if(/\b(where|how much|price|buy|sell|how do i)\b.*\b(eat|food|lunch|dinner|diner)\b/.test(text))return 'food';
     if(/\b(wanna|lets|join me|want to|up for|can we|would you|come with|we could|fancy)\b.*\b(lunch|food|dinner|bite|eat|diner)\b|^(grab |get |have )?lunch( together)?$/.test(text))return 'lunch';
     if(/\b(good word|reference|vouch for me|recommend me)\b/.test(text))return 'reference';
-    if(/\b(kit)\b.*\b(stole|took|snatched)\b.*\bshift\b/.test(text)&&!/^did /.test(text))return 'spread';
+    if(/\bdarrow\b.*\b(stole|took|snatched)\b.*\bshift\b/.test(text)&&!/^did /.test(text))return 'spread';
     if(/\b(i wont tell|between us|keep it private|i wont say)\b/.test(text))return 'confidence';
     if(/\b(hiring|any jobs|need (a )?job|looking for work|find work|job openings)\b/.test(text))return 'jobs';
     if(/\b(im broke|struggling financially|cant afford|short on cash|out of money|money problems)\b/.test(text))return 'money';
@@ -174,7 +174,7 @@ const Social = ((T)=>{
     }
     if(kind==='food'){
       if(T.isOpen(s,3))return result('Trail mix is $4 at the Market. You can take it with you.');
-      return result(T.isOpen(s,0)?'Rosa’s still serving soup at the Diner.':'Try the Market at 8 tomorrow morning.');
+      return result(T.isOpen(s,0)?'Jessica’s still serving soup at the Diner.':'Try the Market at 8 tomorrow morning.');
     }
     if(kind==='lunch'){
       if(!level||a.plan==='work'||m.repairPeriod===s.issue)return result('Maybe another time.');
@@ -183,7 +183,7 @@ const Social = ((T)=>{
       if(!T.isOpen(s,0))return result('The Diner’s closed.');
       if(p.cash<meal.price)return result('It’s $'+meal.price+' each. Maybe after payday?');
       if(a.cash<meal.price)return result('I’m saving my cash today.');
-      return offer('lunch','Go together · $'+meal.price+' each · '+meal.minutes+' min','Soup at Rosa’s? Let’s split the bill.');
+      return offer('lunch','Go together · $'+meal.price+' each · '+meal.minutes+' min','Soup at Jessica’s? Let’s split the bill.');
     }
     if(kind==='reference'){
       if(!level||m.debt||m.repairPeriod===s.issue||level===1&&!m.lunchDay&&!m.repaid)return result('I’d rather know you better first.');
@@ -191,7 +191,7 @@ const Social = ((T)=>{
       return result('Yeah, you can put my name down.');
     }
     if(kind==='spread'){
-      if(![0,2,3,4].includes(a.id)||s.rumors.confidence||s.rumors.passedBy!==null)return result('Let’s leave Kit out of it.');
+      if(![0,2,3,4].includes(a.id)||s.rumors.confidence||s.rumors.passedBy!==null)return result('Let’s leave Darrow out of it.');
       return offer('spread','Pass the rumor on','That’s a big claim. Want me to ask around?');
     }
     if(kind==='confidence'&&a.id===1)return result(T.discussRumor(s,a,'reference')||'Thanks for keeping it between us.');
@@ -207,7 +207,7 @@ const Social = ((T)=>{
       if(a.id===3&&!level)return result('Haven’t looked.');
       if(a.id===0&&T.isOpen(s,3)&&T.clock(s).hour<21)return result('I’ve got shelves to stock at the Market.');
       if(T.isOpen(s,12)&&T.clock(s).hour<15)return result('Try the Temp Agency. Two hours sorting boxes.');
-      if(!p.rank)return result('Ask Rosa at the Diner about a cook job.');
+      if(!p.rank)return result('Ask Jessica at the Diner about a cook job.');
       return result('The Temp Agency takes bookings from 8 in the morning.');
     }
     if(kind==='goal')return result(level?'I’m saving for '+a.goal+'.':'I’ve got a few things in mind. Why?',true);

@@ -21,7 +21,7 @@ function attachLive(server,db,accounts,allowed){
     if(previous)previous.close(4001,'Opened on another device');
     players.set(id,ws);
     ws.session=accounts.token(req);
-    let ready=false,alive=true,messages=0,saves=0;
+    let ready=false,alive=true,messages=0,saves=0,nextChat=0;
     ws.on('error',()=>ws.terminate());
     ws.on('pong',()=>{alive=true;});
     const check=setInterval(async()=>{
@@ -44,7 +44,17 @@ function attachLive(server,db,accounts,allowed){
       if(++messages>600)return ws.close(1008);
       try{
         const data=JSON.parse(raw);
-        if(data.type==='sync'){
+        if(data.type==='say'){
+          if(typeof data.text!=='string'||data.text.length>240||Date.now()<nextChat)return;
+          const text=data.text.replace(/[\p{Cc}\p{Cf}]/gu,' ').trim();
+          if(!text)return;
+          nextChat=Date.now()+1000;
+          if((await accounts.user(req))?.id!==id||players.get(id)!==ws)return ws.close(4002,'Signed out');
+          const message=JSON.stringify({type:'say',username,text});
+          for(const peer of players.values()){
+            if(peer.readyState===peer.OPEN&&peer.bufferedAmount<65536)peer.send(message);
+          }
+        }else if(data.type==='sync'){
           ws.send(JSON.stringify({type:'sync',elapsed:elapsed(),sent:data.sent}));
         }else if(data.type==='save'&&++saves<=30){
           // Private, client-owned saves never determine another player's stats.

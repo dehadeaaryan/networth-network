@@ -196,6 +196,21 @@ test('HTTP access requires an operator grant and a live session',async t=>{
   t.after(()=>ws.terminate());
   const [welcome]=await once(ws,'message',{signal:AbortSignal.timeout(3000)});
   assert.equal(JSON.parse(welcome).username,'friend');
+  // Chat uses the session name even when the sender tries to claim another one.
+  const notice=new Promise((resolve,reject)=>{
+    const limit=setTimeout(()=>reject(new Error('Missing chat broadcast')),3000);
+    function receive(raw){
+      const data=JSON.parse(raw);
+      if(data.type!=='say')return;
+      clearTimeout(limit);
+      ws.off('message',receive);
+      resolve(data);
+    }
+    ws.on('message',receive);
+  });
+  ws.send(JSON.stringify({type:'say',text:'x'.repeat(241)}));
+  ws.send(JSON.stringify({type:'say',username:'neighbor',text:' hello\nthere '}));
+  assert.deepEqual(await notice,{type:'say',username:'friend',text:'hello there'});
   const state=T.create();
   state.player.cash=123;
   const save=()=>ws.send(JSON.stringify({type:'save',username:'neighbor',id:2,state}));

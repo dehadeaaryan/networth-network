@@ -913,6 +913,24 @@ function renderer(canvas,minimap){
       }
       c.restore();
     }
+    const speech=Town.speaking(s);
+    const speaker=speech&&actors.find(a=>a===s.people[speech.id]);
+    if(speaker){
+      const x=Math.round(speaker.x),y=Math.round(speaker.y)-42;
+      const lines=[];
+      for(const word of speech.line.split(/\s+/)){
+        const last=lines.at(-1);
+        if(last&&last.length+word.length<26)lines[lines.length-1]+=' '+word;
+        else lines.push(...(word.match(/.{1,26}/gu)||[]));
+      }
+      if(lines.length>3){lines.length=3;lines[2]=lines[2].slice(0,24)+'…';}
+      const w=Math.ceil(Math.max(...lines.map(line=>line.length))*5.5)+8;
+      const h=lines.length*10+4;
+      rect(x-w/2-1,y+4-h,w+2,h+2,'#392c28');
+      rect(x-w/2,y+5-h,w,h,'#fff6da');
+      polygon([[x-3,y+5],[x+3,y+5],[x,y+9]],'#fff6da');
+      lines.forEach((line,i)=>label(line,x,y+2-(lines.length-i-1)*10,9,'#392c28'));
+    }
     c.restore();
     if(district&&!s.player.ending)drawFatigue(canvas,c,time,fatigueStrength(s.player.energy));
   };

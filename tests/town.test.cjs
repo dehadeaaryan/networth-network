@@ -1260,6 +1260,8 @@ test('fart reactions favor friends, scatter runners and expire after three secon
   s.realMs=1000;
   const [runner,friend,close,faint]=T.streetResidents(s);
   Object.assign(runner,{x:402,y:245});
+  Object.assign(close,{x:420,y:250});
+  Object.assign(faint,{x:340,y:250});
   s.player.friends={[friend.id]:{level:2},[close.id]:{level:3}};
   const rolls=[.65,.65,.93,.15];
   assert.ok(T.fart(s,()=>rolls.shift()));
@@ -1277,6 +1279,8 @@ test('fart reactions favor friends, scatter runners and expire after three secon
   assert.equal(T.fart(s),false);
   s.realMs=4000;
   assert.equal(T.fartCloud(s),null);
+  assert.equal(T.fart(s),false);
+  s.realMs=1000+T.fartCooldown;
   assert.ok(T.fart(s,()=>.99,{[runner.id]:'love'}));
   assert.equal(T.fartCloud(s).reactions.get(runner),'love');
 });
@@ -1368,5 +1372,154 @@ test('all eight emotes get a visible, friendship-sensitive response that expires
     assert.ok(friend.emote.start<stranger.emote.start);
     while(s.tick<end)T.step(s);
     assert.ok(!friend.emote&&!stranger.emote);
+  }
+});
+
+test('cars nudge stationary players and residents out of either lane without passing through them',()=>{
+  for(const index of [0,1])for(const player of [false,true]){
+    const s=T.create(),car=T.traffic(s)[index],x=car.x,d=car.direction;
+    const a=player?s.player:s.people[0];
+    Object.assign(a,{x:x+42*d,y:T.avenue(x)+10*d});
+    const start=a.y;
+    for(let i=0;i<150;i++){
+      const before={x:a.x,y:a.y};
+      T.stepTraffic(s);
+      assert.ok(Math.hypot(a.x-before.x,a.y-before.y)<2);
+      assert.ok(Math.abs(car.x-a.x)>=36||Math.abs(a.y-T.avenue(car.x)-10*d)>=11);
+    }
+    assert.ok((car.x-a.x)*d>36);
+    assert.ok((a.y-start)*d>=10&&Math.abs(a.y-start)<20);
+  }
+});
+
+test('a blocked step interrupts only the person bumped, then their shift resumes',()=>{
+  const s=T.create(),a=s.people[1],p=s.player;
+  s.time=T.ticksPerDay/24;
+  T.traffic(s);
+  Object.assign(p,{x:353,y:250});
+  Object.assign(a,{x:368,y:250});
+  T.walk(s,{x:356,y:250},3);
+  assert.equal(T.speaking(s).line,'Watch where you’re going!');
+  assert.equal(T.recent(s,a),'bump');
+  assert.equal(T.recent(s,s.people[0]),null);
+  const x=a.x;
+  T.step(s);
+  assert.equal(a.x,x);
+  p.x=520;
+  for(let i=0;i<350;i++)T.step(s);
+  assert.equal(T.speaking(s),null);
+  assert.equal(a.plan,'work');
+  assert.equal(a.target,0);
+  assert.ok(a.shiftEnd);
+  assert.equal(T.recent(s,a),'bump');
+});
+
+test('one crowd speaker, local memories, police fainting, recovery and cooldown',()=>{
+  const s=T.create(),p=s.player;
+  s.realMs=50;
+  s.officer={x:p.x+10,y:p.y,until:60000,route:[]};
+  p.hasEaten=true;
+  const energy=p.energy;
+  Object.assign(s.people[0],{x:p.x+30,y:p.y});
+  assert.ok(T.fart(s,()=>.99));
+  assert.equal(p.energy,energy-2);
+  assert.equal(T.fartCloud(s).reactions.get(s.officer),'faint');
+  assert.equal(T.speaking(s).id,1);
+  assert.equal(T.recent(s,s.people[0]),'flee');
+  assert.equal(T.recent(s,s.people[5]),null);
+  T.step(s);
+  assert.ok(!p.jailed);
+  s.realMs+=3000;
+  assert.equal(T.fart(s),false);
+  assert.equal(T.fartWait(s),9000);
+  T.step(s);
+  assert.ok(p.jailed);
+});
+
+test('an officer entering an existing cloud drops before making an arrest',()=>{
+  const s=T.create(),p=s.player;
+  p.hasEaten=true;
+  s.officer={x:p.x+T.fartRadius+1,y:p.y,until:60000,route:[]};
+  T.fart(s);
+  T.step(s);
+  assert.equal(T.fartCloud(s).reactions.get(s.officer),'faint');
+  const x=s.officer.x;
+  T.step(s);
+  assert.equal(s.officer.x,x);
+});
+
+test('a daily agenda can change errands but cannot replace a shift',()=>{
+  const s=T.create();
+  s.agenda={day:1,ids:[14,3,2,11,13,0]};
+  assert.ok(T.validPlan(s.agenda.ids));
+  assert.ok(!T.validPlan([16,3,2,11,13,0]));
+  s.time=4*T.ticksPerDay/24;
+  for(let i=0;i<1100;i++)T.step(s);
+  for(const a of s.people.slice(0,5)){
+    assert.equal(a.plan,'work');
+    assert.ok(a.shiftEnd,a.name);
+  }
+  s.time=6*T.ticksPerDay/24;
+  T.step(s);
+  assert.equal(s.people[0].shifts,1);
+  assert.equal(s.people[0].target,14);
+  assert.equal(s.people[5].plan,'work');
+});
+
+test('only a nearby available listener waits, asks once, and moves on',()=>{
+  const s=T.create(),a=s.people[0],p=s.player;
+  Object.assign(p,{x:350,y:250});
+  Object.assign(a,{x:366,y:250});
+  const tick=()=>{T.step(s);T.attend(s,T.listener(s));};
+  assert.equal(T.listener(s),a);
+  assert.equal(T.attend(s,a),a);
+  for(let i=0;i<59;i++)tick();
+  assert.equal(a.x,366);
+  assert.equal(T.speaking(s),null);
+  tick();
+  assert.equal(T.speaking(s).id,a.id);
+  for(let i=0;i<50;i++)tick();
+  assert.ok(a.x<366);
+  assert.equal(T.speaking(s),null);
+  a.plan='work';
+  assert.ok(!T.attend(s,a));
+  p.x=500;
+  assert.equal(T.listener(s),undefined);
+});
+
+test('speaking prevents the silent stare prompt and a shift interrupts waiting',()=>{
+  const s=T.create(),a=s.people[0];
+  Object.assign(s.player,{x:350,y:250});
+  Object.assign(a,{x:366,y:250});
+  T.attend(s,a,true);
+  for(let i=0;i<40;i++){T.step(s);T.attend(s,a);}
+  assert.equal(a.x,366);
+  assert.equal(T.speaking(s),null);
+  s.time=T.ticksPerDay/24;
+  T.step(s);
+  assert.equal(a.plan,'work');
+  assert.ok(a.x<366);
+});
+
+test('a passerby cannot take over while the original speaker is still within reach',()=>{
+  const s=T.create(),[first,second]=s.people;
+  Object.assign(first,{x:s.player.x-18,y:s.player.y});
+  T.attend(s,first);
+  assert.equal(T.listener(s),first);
+  first.x-=2;
+  assert.equal(T.listener(s),second);
+});
+
+test('walking into another person gives steady contact without crossing or snapping back',()=>{
+  const s=T.create(),p=s.player,a=s.people[0];
+  Object.assign(p,{x:260,y:240});
+  Object.assign(a,{x:274,y:240});
+  T.traffic(s);
+  for(let i=0;i<15;i++){
+    const x=p.x;
+    T.walk(s,{x:x+3,y:p.y},3);
+    T.stepTraffic(s);
+    assert.ok(a.x-p.x>=14);
+    assert.ok(p.x>x&&p.x-x<1);
   }
 });

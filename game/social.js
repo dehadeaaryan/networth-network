@@ -136,6 +136,10 @@ const Social = ((T)=>{
     if(s.player.ending||T.dressMessage(s)||T.hygiene(s).level===2)return result(T.dressMessage(s)||T.hygiene(s).message||'See you.');
     if(!local&&guess&&guess!=='chat'&&/\b(dont|didnt|not|never|wouldnt|hypothetically)\b/.test(text))return result('Okay.');
     if(kind==='apology'){
+      if(T.recent(s,a)==='bump'&&!avoids(s,a)){
+        delete a.encounter;
+        return result('It’s fine. Just watch your step.');
+      }
       if(!avoids(s,a))return result('We’re good.');
       m.hurt=false;m.madePeace=true;m.period=s.issue;m.fatigue=0;
       m.repairPeriod=s.issue;
@@ -213,10 +217,11 @@ const Social = ((T)=>{
     if(kind==='goal')return result(level?'I’m saving for '+a.goal+'.':'I’ve got a few things in mind. Why?',true);
     if(text===session.last)return result('You just asked me that.');
     if(kind==='smalltalk'){
+      if(T.recent(s,a)==='bump')return result('Still recovering from that shoulder check.');
+      if(a.plan==='work')return result('I’m on shift at '+T.places[a.target].name+'.');
       if(text==='wya')return result('On my way to '+T.places[a.target].name+'.');
       if(text==='wyd'&&a.id===0&&a.target!==3)return result('Out running errands. You?');
       if(/^(hru|how are |hows it)/.test(text))return result(['Doing alright. You?','Still here lol','Pretty good. You?','Fine.','Great! How about you?','It’s been a DAY.'][a.id],true);
-      if(a.plan==='work')return result('Running to work. What’s up?');
       if(level>=3)return result(['Just got a minute to breathe.','You here to steal my break too? lol','Reading again.\nYou know me.','Better now.','Hey! I missed you!','Okay, I have SO much to tell you.'][a.id],true);
       return result(voices[a.id][0],true);
     }

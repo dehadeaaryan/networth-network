@@ -66,7 +66,7 @@ async function createServer(db){
         res.writeHead(200,{'Content-Type':mediaTypes[path.extname(file).slice(1)],'Cache-Control':'no-store'});
         return res.end(data);
       }
-      if(req.method!=='POST'||!['/api/chat','/api/narrate'].includes(req.url))return json(res,404,{});
+      if(req.method!=='POST'||!['/api/chat','/api/narrate','/api/agenda'].includes(req.url))return json(res,404,{});
       if(!allowed(req)||req.headers['content-type']!=='application/json')return json(res,403,{});
       if(!key)return json(res,503,{});
       const chunks=[];
@@ -77,6 +77,7 @@ async function createServer(db){
         chunks.push(chunk);
       }
       const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if(req.url==='/api/agenda')return await agenda(res,input,player.id);
       if(req.url==='/api/narrate')return await narrate(res,input);
       await chat(res,input);
     }catch(error){json(res,error instanceof SyntaxError?400:502,{});}
@@ -161,6 +162,40 @@ function chatContext(input){
 }
 module.exports={chatContext,createServer};
 
+// Only small numeric choices can cross from the model into the simulation.
+const plans=new Map();
+async function agenda(res,input,playerId){
+  const day=input?.day,rows=input?.rows;
+  if(!Number.isSafeInteger(day)||day<1||!Array.isArray(rows)||rows.length!==residents.length||
+    !rows.every(row=>Array.isArray(row)&&row.length===3&&[0,1].includes(row[0])&&
+      [0,1,2,3].includes(row[1])&&(row[2]===null||typeof row[2]==='string'&&Object.hasOwn(town.events,row[2]))))
+    return json(res,400,{});
+  const last=plans.get(playerId);
+  if(last?.day===day&&last.ids)return json(res,200,{ids:last.ids});
+  if(last&&Date.now()-last.at<60000)return json(res,429,{});
+  const entry={day,at:Date.now()};
+  plans.set(playerId,entry);
+  const table=residents.map((a,i)=>{
+    const [room,start]=town.roster[i];
+    return [a.name,a.goal,town.places[room].name,start,...rows[i]];
+  });
+  const choices=town.activities.map(id=>id+'='+town.places[id].name).join(',');
+  const prompt='Pick one after-shift errand per row matching goals, finances and recent events. Vary choices. '+
+    'Rows: name,goal,job,start hour,still saving,friendship 0-3,last event. '+JSON.stringify(table)+
+    ' Options '+choices+'. Return only a JSON array of six integer IDs in order.';
+  const result=await fetch('https://openrouter.ai/api/v1/chat/completions',{
+    method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+    signal:AbortSignal.timeout(8000),
+    body:JSON.stringify({model:chatModel,max_tokens:48,messages:[{role:'user',content:prompt}]})
+  });
+  if(!result.ok)return json(res,502,{});
+  let ids;
+  try{ids=JSON.parse((await result.json()).choices[0].message.content);}
+  catch{return json(res,502,{});}
+  if(!town.validPlan(ids))return json(res,502,{});
+  entry.ids=ids;
+  return json(res,200,{ids});
+}
 async function chat(res,input){
   const interview=input?.interview===true;
   const npc=residents.find(a=>a.id===input?.resident);
@@ -199,6 +234,8 @@ async function chat(res,input){
     const message=history.at(-1).content;
     const background=[];
     if(!interview){
+      if(typeof input.event==='string'&&Object.hasOwn(town.events,input.event))background.push(town.events[input.event]+' recently.');
+      if(Number.isInteger(input.task)&&town.places[input.task])background.push((input.working===true?'Your shift is at ':'Your destination is ')+town.places[input.task].name+'.');
       const greeting=town.streetGreeting(npc,message,history.length>1);
       if(greeting)return json(res,200,{reply:greeting});
       if(level>0&&/\b(goal|dream|saving|save|afford|plans?|ambition)\b/i.test(message))background.push('You’re saving for '+npc.goal+'.');

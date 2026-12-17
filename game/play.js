@@ -64,6 +64,8 @@ if(account){
         actors=[...s.people,p];
         for(const a of actors){a.prevX=a.x;a.prevY=a.y;}
         s.realMs=performance.now();
+        s.fartReady=s.realMs+Math.max(0,(s.fartReady||0)-live.elapsed());
+        s.elapsed=live.elapsed();
         if(s.officer)s.officer.until=s.realMs+Math.max(0,save.chaseUntil-live.elapsed());
       }
       Town.joinWorld(s,live.elapsed(),live.seed,!!save);
@@ -83,7 +85,7 @@ if(account){
       paused=true;
       el('disconnect-message').textContent=replaced?'This account joined on another device.':'Reconnect to resume from your last online save.';
       el('disconnected').showModal();
-    });
+    },streetLine);
   };
 }
 el('disconnected').oncancel=e=>e.preventDefault();
@@ -355,8 +357,8 @@ function remember(id,turns){
   try{localStorage.setItem('networth-resident-'+account+'-'+(s.online?'online':'solo')+'-'+id,JSON.stringify(memory.filter(turn=>!turn.social)));}catch{}
 }
 const chat=el('chat');
-function showChat(resident){
-  if(!resident||chat.open||Town.dressMessage(s)||Town.hygiene(s).level===2)return;
+function showChat(resident,inline=false){
+  if(!resident||chatPending||chat.open||Town.dressMessage(s)||Town.hygiene(s).level===2)return;
   if(resident.social?.cooldown>s.tick){if(room!==null)showRoomSpeech('They need a little space.');return;}
   dinerInterview=false;
   shiftOffer=false;
@@ -372,8 +374,7 @@ function showChat(resident){
   el('chat-status').textContent='';
   el('chat-input').disabled=false;
   renderChat();
-  chat.showModal();
-  el('chat-input').focus();
+  if(!inline){chat.showModal();el('chat-input').focus();}
 }
 function renderChat(){
   const history=dinerInterview?interviewHistory:residentMemory(chattingWith.id);
@@ -453,6 +454,11 @@ function addStreetReply(message,reply,social,greeting=false,meaningful=false){
   conversationEnded=Boolean(goodbye);
   el('chat-input').disabled=conversationEnded;
   el('chat-status').textContent=goodbye?resident.name+' · '+goodbye:'';
+  if(room===null&&!chat.open){
+    const text=goodbye?reply+' '+goodbye:reply;
+    Town.say(s,resident,text);
+    Town.attend(s,resident,true);
+  }
   calloutKey=null;
   refresh();
 }
@@ -501,18 +507,30 @@ function localStreetReply(resident,message){
   }
   return message.includes('?')?'Hmm, I’m not sure.':'Gotcha.';
 }
-el('talk').onclick=()=>showChat(nearbyResident);
+chat.addEventListener('close',()=>{
+  if(!dinerInterview&&room===null&&chattingWith&&streetSession?.last)Town.attend(s,chattingWith,true);
+});
+el('talk').onclick=()=>{
+  if(!nearbyResident||!Town.inReach(s,nearbyResident)||chatPending)return;
+  showChat(nearbyResident);Town.attend(s,nearbyResident,true);
+};
 el('chat-close').onclick=()=>{if(!chatPending)chat.close();};
 chat.addEventListener('cancel',event=>{if(chatPending)event.preventDefault();});
-el('chat-form').onsubmit=async event=>{
+el('chat-form').onsubmit=event=>{
   event.preventDefault();
+  void submitChat();
+};
+async function submitChat(inline=false){
   const input=el('chat-input');
   const message=input.value.trim();
   if(!message||chatPending||input.disabled)return;
   const resident=chattingWith;
   const isInterview=dinerInterview;
+  const session=streetSession;
+  const stale=()=>inline&&(session!==streetSession||room!==null||resident!==chattingWith||
+    !Town.inReach(s,resident)||s.tick<resident.wakeAt);
   if(!isInterview){
-    const greeting=Social.avoids(s,resident)?'':Town.streetGreeting(resident,message,residentMemory(resident.id).length>0);
+    const greeting=Town.recent(s,resident)==='bump'&&/^(hi|hey|hello)[!. ]*$/i.test(message)?'You just bumped into me.':Social.avoids(s,resident)?'':Town.streetGreeting(resident,message,residentMemory(resident.id).length>0);
     if(greeting){
       input.value='';
       addStreetReply(message,greeting,false,true);
@@ -541,9 +559,10 @@ el('chat-form').onsubmit=async event=>{
   el('chat-status').textContent=resident.name+' is replying…';
   try{
     const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-      signal:AbortSignal.timeout(12000),body:JSON.stringify({resident:resident.id,interview:isInterview,shiftOffer,mood:isInterview?undefined:Social.mood(s,resident),reference:Town.hasReference(s),dinerRumor,publicStory:Town.publicStory(s),friendship:Town.friendship(s,resident),outfit:Town.outfitId(p),bottom:Town.bottomId(p),clean:Town.cleanClothes(s),history})});
+      signal:AbortSignal.timeout(12000),body:JSON.stringify({resident:resident.id,event:isInterview?null:Town.recent(s,resident),task:resident.target,working:resident.plan==="work",interview:isInterview,shiftOffer,mood:isInterview?undefined:Social.mood(s,resident),reference:Town.hasReference(s),dinerRumor,publicStory:Town.publicStory(s),friendship:Town.friendship(s,resident),outfit:Town.outfitId(p),bottom:Town.bottomId(p),clean:Town.cleanClothes(s),history})});
     if(!response.ok)throw new Error('Chat unavailable');
     const {reply,verdict,intent}=await response.json();
+    if(stale())return;
     if(!isInterview&&intent&&streetAction(message,intent))return;
     if(isInterview)showRoomSpeech(reply);
     const turns=[...history,{role:'assistant',content:reply}];
@@ -565,58 +584,97 @@ el('chat-form').onsubmit=async event=>{
     if(chattingWith===resident&&input.value.trim()===message)input.value='';
     if(!conversationEnded)el('chat-status').textContent='';
   }catch{
+    if(stale())return;
     if(isInterview)el('chat-status').textContent='Could not get a reply. Retry or use answer choices.';
     else{
       input.value='';
       addStreetReply(message,localStreetReply(resident,message),true);
     }
-  }finally{chatPending=false;renderChat();}
+  }finally{chatPending=false;if(chattingWith)renderChat();}
+}
+const streetInput=el('street-input');
+let logTimer,nextSend=0,inlinePartner=null,lastStreetLine=null;
+function streetLine(name,text){
+  const log=el('street-log'),row=document.createElement('p'),who=document.createElement('strong');
+  who.textContent=name+'  ';
+  row.append(who,document.createTextNode(text));
+  log.append(row);
+  if(log.childElementCount>40)log.firstChild.remove();
+  log.classList.remove('quiet');
+  log.scrollTop=log.scrollHeight;
+  clearTimeout(logTimer);
+  logTimer=setTimeout(()=>log.classList.add('quiet'),9000);
+}
+streetInput.onfocus=()=>{
+  keys.clear();
+  p.target=null;p.route=[];
+  const log=el('street-log');
+  log.scrollTop=log.scrollHeight;
+};
+streetInput.onkeydown=event=>{
+  event.stopPropagation();
+  if(event.key==='Escape')canvas.focus();
+};
+el('street-form').onsubmit=event=>{
+  event.preventDefault();
+  const message=streetInput.value.trim();
+  if(!message||room!==null||paused||p.ending)return;
+  if(performance.now()<nextSend){
+    streetInput.setCustomValidity('Wait a moment before sending again.');
+    streetInput.reportValidity();
+    setTimeout(()=>streetInput.setCustomValidity(''),Math.ceil(nextSend-performance.now()));
+    return;
+  }
+  nextSend=performance.now()+1000;
+  streetInput.value='';
+  streetLine('You',message);
+  if(s.online)live.say(message);
+  // Only the sender's town evaluates speech. Incoming network messages
+  // are display-only, so a crowd never multiplies model calls.
+  const a=Town.listener(s);
+  if(!a||chatPending||chat.open)return;
+  if(Town.busy(s,a)||Town.dressMessage(s)||Town.hygiene(s).level===2){
+    if(!Town.speaking(s))Town.say(s,a,Town.busy(s,a)?'Can’t stop right now.':Town.dressMessage(s)||Town.hygiene(s).message);
+    return;
+  }
+  if(inlinePartner!==a||chattingWith!==a||conversationEnded||dinerInterview){
+    showChat(a,true);
+    inlinePartner=a;
+  }
+  Town.attend(s,a,true);
+  el('chat-input').value=message;
+  void submitChat(true);
 };
 function checkProximity(){
-  if(room!==null||chat.open||p.emote||Town.bellyRub(s)||Town.fartCloud(s)){el('callout').hidden=true;calloutKey=null;return;}
-  nearbyResident=null;
-  const outfit=Town.outfitId(p);
-  let nearest=Math.max(Town.outfits[outfit].reach,Town.outfits[Town.bottomId(p)].reach||0,Town.cleanClothes(s)?34:26);
-  for(const resident of Town.streetResidents(s)){
-    if(s.tick<resident.wakeAt)continue;
-    const distance=Math.hypot(p.x-resident.x,p.y-resident.y);
-    if(distance<nearest){nearest=distance;nearbyResident=resident;}
+  const a=room===null&&!p.emote&&!p.jailed&&!p.ending?Town.listener(s):null;
+  const waiting=Town.attend(s,a,!!(a&&chatPending&&a===inlinePartner));
+  const line=Town.speaking(s);
+  if(line&&line!==lastStreetLine){
+    lastStreetLine=line;
+    streetLine(s.people[line.id].name,line.line);
   }
-  const level=nearbyResident?Town.friendship(s,nearbyResident):0;
-  const busy=nearbyResident?.social?.cooldown>s.tick;
-  const rumorLine=nearbyResident?(busy?'I’ll catch you later.':nearbyResident.social?.opener||
-    (Social.avoids(s,nearbyResident)?'We need to talk.':Town.rumorGreeting(s,nearbyResident))):'';
-  const hygiene=Town.hygiene(s);
-  const reachable=nearbyResident&&Town.inReach(s,nearbyResident);
-  el('punch').hidden=!reachable;
+  if(a!==nearbyResident){
+    inlinePartner=null;
+    calloutKey=null;
+  }
+  nearbyResident=a;
+  el('street-actions').hidden=!a;
+  const prompt=s.online?'Message everyone…':a?'Say something…':'Walk up to talk…';
+  if(streetInput.placeholder!==prompt)streetInput.placeholder=prompt;
+  if(!a)return;
+  const busy=Town.busy(s,a);
+  const blocked=Town.dressMessage(s)||Town.hygiene(s).level===2;
+  const level=Town.friendship(s,a);
+  const key=[a.id,busy,blocked,level,!!waiting,chatPending,p.lastAsk,s.issue,p.rank].join('|');
   el('punch').disabled=paused||s.tick<p.readyAt||p.energy<Town.punchCost;
-  const key=[busy,nearbyResident?.hitAt,hygiene.message,nearbyResident?.id,level,s.issue,outfit,rumorLine,p.lastAsk].join('|');
   if(key===calloutKey)return;
   calloutKey=key;
-  el('callout').hidden=!nearbyResident;
-  el('talk').hidden=!nearbyResident||!!Town.dressMessage(s)||hygiene.level===2||busy;
-  el('friendship').hidden=!nearbyResident;
-  el('friendship-meter').value=level;
-  el('friendship-value').textContent=level+'/3';
-  el('beg').hidden=!nearbyResident||!!Town.dressMessage(s)||p.rank!==0||hygiene.level===2;
+  el('listener').textContent=a.name;
+  el('rapport').textContent=busy?'Busy':level+'/3';
+  el('talk').hidden=!!blocked||a.social?.cooldown>s.tick;
+  el('talk').disabled=chatPending;
+  el('beg').hidden=!!blocked||p.rank!==0;
   el('beg').disabled=p.lastAsk===s.issue;
-  el('callout-name').textContent=nearbyResident?.name||'';
-  const greeting=nearbyResident?(rumorLine||Town.streetGreeting(nearbyResident,'hi',residentMemory(nearbyResident.id).length>0)):'';
-  el('callout-text').textContent=busy&&nearbyResident.hitAt!=null?'Back off!':Town.dressMessage(s)||(hygiene.level===2?hygiene.message:greeting);
-}
-function positionCallout(alpha){
-  const bubble=el('callout');
-  if(bubble.hidden||!nearbyResident)return;
-  const camera=streetCamera(s,alpha,canvas);
-  const x=nearbyResident.prevX+(nearbyResident.x-nearbyResident.prevX)*alpha;
-  const y=nearbyResident.prevY+(nearbyResident.y-nearbyResident.prevY)*alpha;
-  const stage=canvas.parentElement;
-  const width=bubble.offsetWidth;
-  const height=bubble.offsetHeight;
-  const left=canvas.offsetLeft+(x-camera.x)*camera.zoom*canvas.clientWidth/canvas.width-width/2;
-  const top=canvas.offsetTop+(y-29-camera.y)*camera.zoom*canvas.clientHeight/canvas.height-height;
-  bubble.style.transform='translate('+Math.round(Math.max(4,Math.min(stage.clientWidth-width-4,left)))+
-    'px,'+Math.round(Math.max(4,Math.min(stage.clientHeight-height-4,top)))+'px)';
 }
 const reactionOverrides={};
 function fart(){
@@ -624,6 +682,7 @@ function fart(){
   s.realMs=performance.now();
   if(!Town.fart(s,Math.random,reactionOverrides))return;
   gameAudio.play(Town.bellyRub(s)?'growl':'toot');
+  refresh();
   checkProximity();
   canvas.focus();
 }
@@ -652,22 +711,30 @@ function showJail(){
   room=null;
   interiorScene=null;
   el('interior').hidden=true;
-  el('callout').hidden=true;
+  el('street-actions').hidden=true;
   calloutKey=null;
   el('sentence').textContent='Arrested for fighting. Arrests on record: '+p.arrests+'.';
+  el('serve').disabled=s.online&&s.time<p.releaseAt;
+  el('serve').textContent=s.online&&s.time<p.releaseAt?'Release in '+Math.ceil((p.releaseAt-s.time)*1440/Town.ticksPerDay)+' minutes':'Serve 6 hours';
+  el('sentence-time').textContent=s.online&&s.time<p.releaseAt?'You can leave when the remaining sentence is complete.':'Six hours pass in game time. Hunger and deadlines continue.';
+  refresh();
   jail.showModal();
 }
 el('serve').onclick=()=>{
   if(!Town.serveSentence(s))return;
   jail.close();
   acc=0;
+  nearbyResident=null;
+  lastDoor=null;
+  s.officer=null;
+  s.returning=[];
   showActivity(s.log[0]);
   refresh();
   canvas.focus();
 };
 el('beg').onclick=()=>{
   const response=Town.beg(s,nearbyResident);
-  if(response){el('callout-text').textContent=response;el('beg').disabled=true;refresh();}
+  if(response){Town.say(s,nearbyResident,response);el('beg').disabled=true;refresh();}
 };
 const localInterviewDialog=el('local-interview');
 let interviewAnswers=[];
@@ -957,7 +1024,7 @@ function finishWheel(index=-1){
   if(Town.emote(s,Town.emotes[index])){
     gameAudio.play('emote');
     guidedRoom=s.trackedRoom=null;
-    el('callout').hidden=true;
+    el('street-actions').hidden=true;
     calloutKey=null;
   }
   canvas.focus();
@@ -1033,6 +1100,11 @@ window.addEventListener('keydown',e=>{
   }
   if(fightStarted!==null&&e.key==='Escape'){finishArrival();return;}
   if(el('disconnected').open||jail.open||!started||deathStarted!==null||ending.open||localInterviewDialog.open||cutscene.open||closedDoor.open||chat.open||arrivalStarted!==null||el('inventory').open||alarm.open||debugDialog.open||bus.open||el('schedule').open||rumorBook.open||townActivity.open)return;
+  if(e.key==='Enter'&&room===null&&!paused&&!e.repeat&&!e.target.matches('input,button,textarea')){
+    e.preventDefault();
+    streetInput.focus();
+    return;
+  }
   if(e.key.toLowerCase()==='g'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target?.matches?.('input,textarea,select,[contenteditable]')){
     e.preventDefault();
     fart();
@@ -1040,7 +1112,7 @@ window.addEventListener('keydown',e=>{
   }
   if(room===null&&!paused&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!e.target?.matches?.('input,textarea,select,[contenteditable]')){
     e.preventDefault();
-    const target=Town.streetResidents(s).filter(a=>Town.inReach(s,a)).sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];
+    const target=Town.listener(s);
     throwPunch(target);
     return;
   }
@@ -1468,7 +1540,9 @@ function restartRun(){
   for(const actor of actors){actor.prevX=actor.x;actor.prevY=actor.y;}
   deathStarted=null;
   lastShelter=busDoor=lastDoor=guidedRoom=nearbyResident=lastLaundryRegular=calloutKey=null;
-  streetSession=chattingWith=null;
+  streetSession=chattingWith=inlinePartner=null;
+  el('street-log').replaceChildren();
+  streetInput.value='';
   interviewing=dinerInterview=shiftOffer=conversationEnded=narratorPending=false;
   conversations.clear();
   paused=false;
@@ -1635,6 +1709,17 @@ if(location.protocol.startsWith('http')){
     chatEnabled=status.chat;
   }).catch(()=>{});
 }
+async function planDay(state,day){
+  state.agenda={day};
+  const rows=state.people.map(a=>[Number(a.cash<a.savingsTarget),Town.friendship(state,a),Town.recent(state,a)]);
+  try{
+    const response=await fetch('/api/agenda',{method:'POST',headers:{'Content-Type':'application/json'},
+      signal:AbortSignal.timeout(10000),body:JSON.stringify({day,rows})});
+    if(!response.ok)return;
+    const {ids}=await response.json();
+    if(state.agenda?.day===day&&Town.validPlan(ids))state.agenda.ids=ids;
+  }catch{/* Local preferences cover missing or late responses. */}
+}
 let actors=[...s.people,p];
 for(const a of actors){a.prevX=a.x;a.prevY=a.y;}
 function update(){
@@ -1651,6 +1736,8 @@ function update(){
   const lastTarget=p.target;
   const wanted=!!s.officer;
   Town.step(s);
+  const today=Town.clock(s).day;
+  if(chatEnabled&&s.agenda?.day!==today)void planDay(s,today);
   const horn=Town.stepTraffic(s,room===null);
   if(horn>0)gameAudio.play('horn',horn);
   if(room===null){
@@ -1791,7 +1878,8 @@ function onlineFrame(){
   if(p.jailed){
     const remaining=Math.ceil((p.releaseAt-s.time)*1440/Town.ticksPerDay);
     el('serve').disabled=remaining>0;
-    el('serve').textContent=remaining>0?'Release in '+remaining+' town minutes':'Leave jail';
+    el('serve').textContent=remaining>0?'Release in '+remaining+' minutes':'Leave jail';
+    el('sentence-time').textContent=remaining>0?'The shared town clock is serving the remaining sentence.':'Your sentence is complete.';
   }
   if(rest&&!s.rest&&activityScene?.kind==='sleep'){
     activityScene=null;
@@ -1809,7 +1897,15 @@ function onlineFrame(){
 function frame(now){
   if(s.online&&!el('disconnected').open&&!p.ending&&deathStarted===null)onlineFrame();
   s.realMs=now;
-  el('fart').disabled=paused||room!==null||!!Town.fartCloud(s)||!!Town.bellyRub(s);
+  const wait=Town.fed(s)?Math.ceil(Town.fartWait(s)/1000):0;
+  const tired=Town.fed(s)&&p.energy<=Town.fartCost;
+  const button=el('fart');
+  button.disabled=paused||room!==null||!!wait||tired||!!Town.fartCloud(s)||!!Town.bellyRub(s);
+  const hint=wait?'Fart · '+wait+'s':tired?'Too tired':Town.fed(s)?'Fart (G) · −'+Town.fartCost+' energy':'Stomach growl (G)';
+  if(button.parentElement.dataset.tooltip!==hint){
+    button.parentElement.dataset.tooltip=hint;
+    button.setAttribute('aria-label',hint);
+  }
   if(Town.expireChase(s)){
     showActivity(s.log[0]);
     if(room===Town.station)renderActions();
@@ -1868,7 +1964,6 @@ function frame(now){
     }
     if(room===null){
       draw(s,paintTime,acc/50);
-      positionCallout(acc/50);
       positionStreetAction(acc/50);
     }else paintInterior(now);
   }

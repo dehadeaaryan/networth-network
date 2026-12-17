@@ -26,21 +26,7 @@
     <p class="arrival-cue">Outside the Diner, a company rep waves a delivery slip in the cook’s face. “Just sign it.”</p>
   </div>
   <button id="arrive">Step off the bus</button>
-</section><button id="street-action" hidden></button><div id="callout" hidden>
-  <div class="callout-header">
-    <strong id="callout-name"></strong>
-    <div id="friendship" hidden>
-      <meter id="friendship-meter" aria-label="Friendliness" min="0" max="3" value="0"></meter>
-      <span id="friendship-value"></span>
-    </div>
-  </div>
-  <p id="callout-text" role="status"></p>
-  <div class="callout-actions">
-    <button id="talk" hidden>Talk</button>
-    <button id="punch" hidden aria-keyshortcuts="f">Punch <kbd>F</kbd> · 4 energy</button>
-    <button id="beg" aria-label="Ask for spare change" hidden>Spare change</button>
-  </div>
-</div><dialog id="chat" aria-labelledby="chat-name"><header class="chat-header"><h2 id="chat-name"></h2><button id="chat-close">Done</button></header><div id="chat-friendship" hidden><span id="relationship"></span> <meter id="chat-friendship-meter" min="0" max="3" value="0"></meter> <span id="chat-friendship-value"></span></div><p id="resident-opener" hidden></p><div id="chat-log" role="log"></div><div id="chat-topics" aria-label="Conversation topics"></div><form id="chat-form"><input id="chat-input" aria-label="Message" maxlength="500" required placeholder="Say something…"><button id="chat-send">Send</button></form><p id="chat-status" role="status"></p><button id="chat-fallback" hidden>Use answer choices</button><button id="promise-accept" hidden>Promise to work at 8 AM</button></dialog><section id="interior" hidden aria-labelledby="room-title"><canvas id="room-art" width="480" height="250" aria-hidden="true"></canvas><div class="room-card"><h2 id="room-title"></h2><div class="room-dialogue"><strong id="room-speaker"></strong><p id="room-description" aria-live="polite"></p></div><button id="market-jump" aria-controls="exchange" hidden>Stock market ↓</button><p id="bank-statement" hidden></p><p id="lease-statement" hidden></p><div id="room-actions"></div><section id="exchange" tabindex="-1" hidden aria-label="Stock market"></section><button id="leave">Back to street <kbd>Esc</kbd></button></div></section>
+</section><button id="street-action" hidden></button><dialog id="chat" aria-labelledby="chat-name"><header class="chat-header"><h2 id="chat-name"></h2><button id="chat-close">Done</button></header><div id="chat-friendship" hidden><span id="relationship"></span> <meter id="chat-friendship-meter" min="0" max="3" value="0"></meter> <span id="chat-friendship-value"></span></div><p id="resident-opener" hidden></p><div id="chat-log" role="log"></div><div id="chat-topics" aria-label="Conversation topics"></div><form id="chat-form"><input id="chat-input" aria-label="Message" maxlength="500" required placeholder="Say something…"><button id="chat-send">Send</button></form><p id="chat-status" role="status"></p><button id="chat-fallback" hidden>Use answer choices</button><button id="promise-accept" hidden>Promise to work at 8 AM</button></dialog><section id="interior" hidden aria-labelledby="room-title"><canvas id="room-art" width="480" height="250" aria-hidden="true"></canvas><div class="room-card"><h2 id="room-title"></h2><div class="room-dialogue"><strong id="room-speaker"></strong><p id="room-description" aria-live="polite"></p></div><button id="market-jump" aria-controls="exchange" hidden>Stock market ↓</button><p id="bank-statement" hidden></p><p id="lease-statement" hidden></p><div id="room-actions"></div><section id="exchange" tabindex="-1" hidden aria-label="Stock market"></section><button id="leave">Back to street <kbd>Esc</kbd></button></div></section>
 <div class="hud hud-top">
   <div class="hud-panel hud-status"><strong id="clock"></strong><strong id="cash">$69</strong><span id="net-worth"></span></div>
   <nav class="hud-tools" aria-label="Game controls">
@@ -58,11 +44,26 @@
   </nav>
 </div>
 <div class="hud hud-bottom">
+  <div class="street-stack">
+    <section id="street-chat" aria-label="Street messages">
+      <div id="street-actions" hidden>
+        <strong id="listener"></strong><span id="rapport"></span>
+        <button id="talk">Talk</button>
+        <button id="punch" aria-keyshortcuts="f" title="Punch (F) · 4 energy">Punch</button>
+        <button id="beg" hidden>Spare change</button>
+      </div>
+      <div id="street-log" role="log" aria-live="polite"></div>
+      <form id="street-form">
+        <input id="street-input" maxlength="240" aria-label="Street message" autocomplete="off" placeholder="Say something…">
+        <button id="street-send" type="submit">Send</button>
+      </form>
+    </section>
   <section class="hud-panel hud-objective" aria-labelledby="shift">
     <h2 id="shift"></h2>
     <div class="objective"><p id="hint"></p><button id="objective-route" hidden>Walk there</button></div>
     <p id="story-beat" role="status"></p>
   </section>
+  </div>
   <div class="hud-vitals">
     <p id="activity" class="hud-panel" role="status"></p>
     <div id="stats" aria-label="Player stats">
@@ -94,7 +95,7 @@
   <h2 id="jail-title">Police Station · Jail</h2>
   <div class="jail-bars" aria-hidden="true"></div>
   <p id="sentence"></p>
-  <p>Time in jail counts as time awake. Hunger and deadlines still apply.</p>
+  <p id="sentence-time">Serve your sentence to continue.</p>
   <button id="serve">Serve 6 hours</button>
 </dialog>
 <dialog id="bus" aria-labelledby="bus-title">

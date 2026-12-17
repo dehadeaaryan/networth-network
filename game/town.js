@@ -153,6 +153,8 @@ const Town = (() => {
   function decide(s,a,action){
     if(!choices(s,a).includes(action))return false;
     a.version++;a.plan=action;
+    a.intentUntil=s.tick+40;
+    delete a.path;
     a.target=action==='work'?0:action==='seek'?4:(a.target+1+a.id%3)%places.length;
     return true;
   }
@@ -257,49 +259,137 @@ const Town = (() => {
   function pedestrians(s){
     return [...streetResidents(s),...(s.visitors||[]),...(s.returning||[]),...(s.officer?[s.officer]:[])];
   }
+  const speech=new WeakMap();
+  const events={
+    bump:'The player bumped into you',hit:'The player punched you',witness:'You saw the player punch someone',
+    love:'The player farted and you felt smitten',faint:'You fainted from the player’s fart',
+    flee:'You ran from the player’s fart',growl:'You heard the player’s stomach growl',
+    horn:'A driver honked at you',lunch:'You shared lunch with the player',beg:'The player asked you for change'
+  };
+  function recent(s,a){
+    return a.encounter?.until>s.tick&&a.encounter.day===clock(s).day?a.encounter.kind:null;
+  }
+  function speaking(s){
+    const line=speech.get(s);
+    return line?.until>s.tick?line:null;
+  }
+  function say(s,a,line,duration=72){
+    speech.set(s,{id:a.id,line,until:s.tick+duration,cooldown:s.tick+duration+20});
+  }
+  const attention=new WeakMap();
+  function busy(s,a){
+    return a.plan==='work'||a.plan==='cover'||a.social?.cooldown>s.tick||s.tick<a.wakeAt;
+  }
+  function listener(s){
+    const current=attention.get(s);
+    const available=a=>inReach(s,a)&&!(s.tick<a.wakeAt)&&!fartCloud(s)?.reactions.has(a);
+    if(current?.end>s.tick&&available(current.a)&&!busy(s,current.a))return current.a;
+    return streetResidents(s).filter(available)
+      .sort((a,b)=>distance(s.player,a)-distance(s.player,b))[0];
+  }
+  function attend(s,a,spoken=false){
+    if(!a||busy(s,a)||!inReach(s,a)){
+      attention.delete(s);
+      return;
+    }
+    let wait=attention.get(s);
+    if(wait?.a!==a){
+      wait={a,ask:s.tick+60,end:s.tick+105};
+      attention.set(s,wait);
+
+    }
+    if(spoken){
+      wait.ask=s.tick+60;
+      wait.end=s.tick+105;
+      wait.end=s.tick+160;
+    }else if(wait.ask!==Infinity&&s.tick>=wait.ask&&s.tick<wait.end&&!speaking(s)){
+      const lines=['Need a hand?','You stopped me for…?','Was there something?','Well?','Hey, what’s up?','Are we just staring now?'];
+      const familiar=['Everything okay?','Out with it, buddy.','Something on your mind?','Yeah, friend?','Need me for something?','Spill it already!'];
+      say(s,a,(friendship(s,a)>=2?familiar:lines)[a.id],42);
+      wait.ask=Infinity;
+    }
+    return s.tick<wait.end?a:null;
+  }
+  function encounter(s,a,kind,line){
+    const repeat=recent(s,a)===kind;
+    a.encounter={kind,day:clock(s).day,until:s.tick+1200};
+    if(!line||s.tick<a.wakeAt||speech.get(s)?.cooldown>s.tick)return;
+    speech.set(s,{id:a.id,line:repeat&&kind==='bump'?'Again?! Give me space!':line,until:s.tick+42,cooldown:s.tick+75});
+  }
+  function witnesses(s,origin,radius){
+    return streetResidents(s).filter(a=>!(s.tick<a.wakeAt)&&distance(origin,a)<=radius&&clearPath(origin,a))
+      .sort((a,b)=>distance(origin,a)-distance(origin,b));
+  }
+  function bump(s,a){
+    if(a.contact||s.tick<a.wakeAt||fartCloud(s)?.reactions.has(a))return;
+    a.contact=true;
+    if(a.bumpReady>s.tick)return;
+    a.bumpReady=s.tick+100;
+    a.pauseUntil=s.tick+16;
+    const lines=['Hey, careful!','Watch where you’re going!','Ow! I’m right here!','Move.','Whoa! Easy!','Excuse YOU!'];
+    encounter(s,a,'bump',a.social?.hurt?'Stay away from me!':friendship(s,a)>=2?'Easy, it’s me!':lines[a.id]);
+  }
   function walkStreet(s,from,to){
     const cars=trafficByTown.get(s);
     if(!cars)return to;
-    const others=pedestrians(s);
-    const count=Math.ceil(distance(from,to)/3);
-    if(!count)return from;
+    const bodies=pedestrians(s).filter(a=>a!==s.player&&!a.hidden);
+    const count=Math.max(1,Math.ceil(distance(from,to)/2));
     let current=from;
-    const free=next=>!cars.some(car=>carContact(next,car))&&
-      !others.some(a=>bodyDistance(next,a)<14&&bodyDistance(next,a)<bodyDistance(current,a))&&
-      !buildings.some(box=>insideBuilding(next.x,next.y,box));
-    // Test short segments even at boosted speed, sliding along a blocked edge.
     for(let i=0;i<count;i++){
-      const dx=(to.x-from.x)/count,dy=(to.y-from.y)/count;
-      const next={x:current.x+dx,y:current.y+dy};
-      if(free(next)){current=next;continue;}
-      const options=[{x:next.x,y:current.y},{x:current.x,y:next.y}];
-      if(s.player.target){
-        const step=Math.hypot(dx,dy);
-        const obstacle=cars.find(car=>carContact(next,car));
-        const blocker=obstacle||others.find(a=>bodyDistance(next,a)<14);
-        if(blocker){
-          const x=current.x<blocker.x?-step:step;
-          const y=current.y<(obstacle?lane(obstacle.x,obstacle.direction):blocker.y)?-step:step;
-          const horizontal={x:current.x+x,y:current.y},vertical={x:current.x,y:current.y+y};
-          options.unshift(...(Math.abs(dx)>Math.abs(dy)?[vertical,horizontal]:[horizontal,vertical]));
+      const next={x:from.x+(to.x-from.x)*(i+1)/count,y:from.y+(to.y-from.y)*(i+1)/count};
+      if(cars.some(car=>carContact(next,car))||buildings.some(box=>insideBuilding(next.x,next.y,box)))break;
+      const contact=bodies.find(a=>bodyDistance(next,a)<14);
+      if(!contact){
+        current=next;
+        // A pedestrian can keep walking through an overlap left by an
+        // earlier contact, while remaining outside the other body.
+        continue;
+      }
+      if(!s.player.target&&s.people.includes(contact))bump(s,contact);
+      const dx=next.x-current.x,dy=next.y-current.y;
+      if(i===0&&!s.player.target&&s.people.includes(contact)&&!(s.tick<contact.wakeAt)){
+        const length=Math.hypot(dx,dy);
+        const push={x:contact.x+.6*dx/length,y:contact.y+.6*dy/length};
+        const follow={x:current.x+.59*dx/length,y:current.y+.59*dy/length};
+        if(bodyDistance(follow,push)>=14&&clearPath(contact,push)&&clearPath(current,follow)&&
+          !cars.some(car=>carContact(push,car)||carContact(follow,car))&&
+          !bodies.some(other=>other!==contact&&(bodyDistance(push,other)<14||bodyDistance(follow,other)<14))){
+          Object.assign(contact,push);
+          return follow;
         }
       }
-      const slide=options.find(q=>distance(current,q)>.001&&free(q));
-      if(!slide)break;
-      current=walkPoint(slide);
+      const normal=bodyDistance(current,contact)||1;
+      const nx=(current.x-contact.x)/normal,ny=(current.y-contact.y)/normal;
+      const tangent=dx*nx+dy*ny*1.96;
+      const slide={x:current.x+dx-tangent*nx,y:current.y+dy-tangent*ny};
+      if(distance(current,slide)>.01&&bodyDistance(slide,contact)+1e-8>=Math.min(14,normal)&&
+        !bodies.some(other=>other!==contact&&bodyDistance(slide,other)<14)&&
+        !cars.some(car=>carContact(slide,car))&&clearPath(current,slide)){
+        current=slide;
+        continue;
+      }
+      // Stop this movement at the contact plane. No shoving or snap-back.
+      break;
     }
     return current;
   }
-  function separate(a,b,cars){
+  // Resolve overlap along the contact normal. Share the correction between
+  // two residents, preserving network positions and the player's input.
+  function separate(a,b,cars,anchor){
     const gap=bodyDistance(a,b);
     if(gap>=14)return;
-    const angle=Math.atan2((a.y-b.y)*1.4,a.x-b.x);
-    for(const offset of [0,.75,-.75,1.5,-1.5,Math.PI]){
-      const next=walkPoint({x:b.x+14.1*Math.cos(angle+offset),y:b.y+10.1*Math.sin(angle+offset)});
-      if(bodyDistance(next,b)<14||cars.some(car=>carContact(next,car))||!clearPath(a,next))continue;
-      Object.assign(a,next);
-      break;
+    const nx=gap?(a.x-b.x)/gap:1,ny=gap?(a.y-b.y)/gap:0;
+    function move(body,amount){
+      const next=walkPoint({x:body.x+nx*amount,y:body.y+ny*amount});
+      if(cars.some(car=>carContact(next,car))||!clearPath(body,next))return false;
+      Object.assign(body,next);
+      return true;
     }
+    const overlap=14.01-gap;
+    if(overlap<=0)return;
+    const share=b.remote||b===anchor?0:.5;
+    const moved=share>0&&move(b,-overlap*share);
+    if(!move(a,overlap*(moved?1-share:1))&&moved)move(b,-overlap*share);
   }
   function stepTraffic(s,outside=true){
     const cars=traffic(s),people=pedestrians(s);
@@ -317,12 +407,10 @@ const Town = (() => {
         else a.y=y+(a.y<y?-11:11);
       }
     }
-    for(let pass=0;pass<3;pass++){
-      const placed=[...fixed];
-      for(const a of locals){
-        for(const b of placed)separate(a,b,cars);
-        placed.push(a);
-      }
+    const placed=[...fixed];
+    for(const a of locals){
+      for(const b of placed)separate(a,b,cars,s.player);
+      placed.push(a);
     }
     let horn=0;
     for(const car of cars){
@@ -331,18 +419,47 @@ const Town = (() => {
       const next=car.x+2.3*d;
       const pedestrian=people.find(a=>{
         const ahead=(a.x-car.x)*d;
-        return ahead>=0&&ahead<carHalfWidth+16&&Math.abs(a.y-lane(next,d))<12;
+        return ahead>=carHalfWidth&&ahead<carHalfWidth+16&&Math.abs(a.y-lane(next,d))<12;
       });
       const queued=cars.some(b=>b.direction===d&&(b.x-car.x)*d>0&&(b.x-car.x)*d<2*carHalfWidth+10);
-      const blocked=pedestrian||queued||people.some(a=>carContact(a,{x:next,direction:d}));
-      car.blocked=!!blocked;
-      car.waiting=pedestrian?car.waiting+1:0;
-      if(car.waiting===9||(car.waiting>9&&(car.waiting-9)%80===0)){
+      const ahead=pedestrian||people.find(a=>(a.x-car.x)*d>=carHalfWidth&&carContact(a,{x:next,direction:d}));
+      car.waiting=ahead?car.waiting+1:0;
+      if(car.waiting===9){
         car.beepUntil=s.tick+8;
+        if(s.people.includes(ahead))encounter(s,ahead,'horn','I’m moving!');
         if(playerHere)horn=Math.max(horn,1-Math.hypot(s.player.x-car.x,s.player.y-lane(car.x,d))/230);
       }
-      if(blocked)continue;
-      car.x=next;
+      // Brake first. At walking speed, transfer the bumper's travel to
+      // the body and slide it toward the shoulder until the lane clears.
+      car.blocked=queued||!!ahead&&car.waiting<14;
+      if(car.blocked)continue;
+      const speed=ahead ? .65 : 2.3;
+      const front={x:car.x+speed*d,direction:d};
+      const pushes=[];
+      for(const a of people){
+        const oldLane=lane(car.x,d),newLane=lane(front.x,d);
+        if(Math.abs(a.x-front.x)>=carHalfWidth+6||Math.min(Math.abs(a.y-oldLane),Math.abs(a.y-newLane))>=11)continue;
+        const center=newLane;
+        const side=(a.x-car.x)*d<carHalfWidth+5;
+        const pushed={x:a.x,y:side?center+Math.sign(a.y-center||d)*11.01:a.y+d*1.25};
+        if(carContact(pushed,front))pushed.x=front.x+d*(carHalfWidth+6.01);
+        if(!clearPath(a,pushed)||cars.some(b=>b!==car&&carContact(pushed,b))){
+          car.blocked=true;
+          break;
+        }
+        pushes.push([a,pushed]);
+      }
+      if(car.blocked)continue;
+      for(const [a,point] of pushes){
+        // Only displace the local rendering of a network visitor.
+        if(a.remote){a.networkX??=a.x;a.networkY??=a.y;}
+        Object.assign(a,point);
+        if(s.people.includes(a)){
+          a.pauseUntil=s.tick+12;
+          delete a.path;
+        }
+      }
+      car.x=front.x;
       const margin=carHalfWidth+12;
       if(next>bounds.right+margin)car.x=car.prevX=bounds.left-margin;
       if(next<bounds.left-margin)car.x=car.prevX=bounds.right+margin;
@@ -355,14 +472,15 @@ const Town = (() => {
     const x=p.x,y=p.y;
     delete p.emote;
     p.seated=false;
-    const arrived=advance(p,walkPoint(point),speed*walkingFactor(s));
-    if(buildings.some(bounds=>insideBuilding(p.x,p.y,bounds))||
-      (p.speedMultiplier>1&&!clearPath({x,y},p))){
+    const proposed={x,y};
+    const arrived=advance(proposed,walkPoint(point),speed*walkingFactor(s));
+    if(buildings.some(bounds=>insideBuilding(proposed.x,proposed.y,bounds))||
+      (p.speedMultiplier>1&&!clearPath({x,y},proposed))){
       p.x=x;p.y=y;
       return true;
     }
-    const resolved=walkStreet(s,{x,y},p);
-    const obstructed=distance(p,resolved)>.001;
+    const resolved=walkStreet(s,{x,y},proposed);
+    const obstructed=distance(proposed,resolved)>.001;
     p.x=resolved.x;p.y=resolved.y;
     p.steps+=Math.hypot(p.x-x,p.y-y);
     // At starting fitness, 15 seconds of uninterrupted walking costs one point.
@@ -459,6 +577,15 @@ const Town = (() => {
     const previous=s.time;
     const previousDay=clock(s).day;
     s.time+=ticks;
+    // A long sleep or work action can skip a whole resident shift.
+    for(const a of s.people){
+      const end=(roster[a.id][1]+4-8)*60*ticksPerMinute;
+      const due=Math.max(a.shiftEnd<=s.time?1:0,Math.floor((s.time-end)/ticksPerDay)-Math.floor((previous-end)/ticksPerDay));
+      if(!due||(!a.shiftEnd&&ticks<60*ticksPerMinute))continue;
+      a.cash=roundMoney(a.cash+due*balance.shifts[1].pay);
+      a.shifts+=due;
+      delete a.shiftEnd;
+    }
     if(s.online&&!offline&&!sleeping&&p.seated&&p.energy<100){
       const day=clock(s).day;
       if(p.restDay!==day){p.restDay=day;p.restGains=0;p.restTicks=0;}
@@ -521,7 +648,22 @@ const Town = (() => {
     if(elapsed>=1400){growls.delete(s);return 0;}
     return Math.max(1,elapsed);
   }
-  const fartDuration=3000;
+  const fartDuration=3000,fartCooldown=12000,fartCost=2,fartRadius=110;
+  function fartWait(s){
+    return Math.max(0,(s.fartReady||0)-(s.realMs??s.tick*50));
+  }
+  function fed(s){
+    return (s.player.hasEaten??(s.player.foodReserve!==ticksPerDay*65/100))&&foodTicks(s)>0;
+  }
+  function inCloud(a,cloud){
+    return distance(a,cloud)<=fartRadius&&clearPath(cloud,a);
+  }
+  function officerDown(s,a){
+    const cloud=fartCloud(s);
+    if(!cloud)return false;
+    if(inCloud(a,cloud))cloud.reactions.set(a,'faint');
+    return cloud.reactions.has(a);
+  }
   function fartCloud(s){
     const cloud=clouds.get(s);
     if(!cloud)return null;
@@ -532,23 +674,35 @@ const Town = (() => {
   function fart(s,random=Math.random,overrides={}){
     const p=s.player;
     if(p.jailed||p.ending||p.energy<=0||s.rest||fartCloud(s)||bellyRub(s))return false;
-    delete p.emote;
     // Older saves lack the meal flag. The starting reserve was always 65%.
-    const fed=p.hasEaten??(p.foodReserve!==ticksPerDay*65/100);
-    if(!fed||foodTicks(s)<=0){
+    if(fed(s)&&(fartWait(s)||p.energy<=fartCost))return false;
+    delete p.emote;
+    if(!fed(s)){
+      for(const a of witnesses(s,p,58))encounter(s,a,'growl',friendship(s,a)?'Let’s get you lunch.':'Hungry?');
       growls.set(s,s.realMs??s.tick*50);
       return true;
     }
     const cloud={start:s.realMs??s.tick*50,x:p.x,y:p.y,reactions:new Map()};
+    p.energy-=fartCost;
+    s.fartReady=cloud.start+fartCooldown;
     clouds.set(s,cloud);
+    if(s.officer)officerDown(s,s.officer);
     for(const a of streetResidents(s)){
-      const odds=[.06,.24,.75,.94][friendship(s,a)];
+      if(!inCloud(a,cloud)||s.tick<a.wakeAt)continue;
+      const odds=a.social?.hurt?0:[.06,.24,.75,.94][friendship(s,a)];
       const roll=random();
       const reaction=roll<odds?'love':roll<odds+(1-odds)*.23?'faint':'flee';
       cloud.reactions.set(a,overrides[a.id]||reaction);
       delete a.emote;
-      if(cloud.reactions.get(a)==='love')note(s,a.name+' fell in love with you!');
-      if(cloud.reactions.get(a)==='faint')note(s,a.name+' fainted!');
+      delete a.path;
+    }
+    for(const a of witnesses(s,p,fartRadius)){
+      const kind=cloud.reactions.get(a);
+      encounter(s,a,kind,kind==='love'?'Still love you!':kind==='flee'?['Open a window!','That’s a weapon!','I need air!','Nope.','Run!','EVACUATE!'][a.id]:null);
+    }
+    const count=cloud.reactions.size-Number(cloud.reactions.has(s.officer));
+    if(count){
+      note(s,count+(count===1?' resident reacted.':' residents reacted.'));
     }
     return true;
   }
@@ -560,6 +714,7 @@ const Town = (() => {
     }
   }
   const emotes=['Wave','Dance','Laugh','Heart','Cheer','Shrug','Clap','Cry'];
+  for(const name of emotes)events[name]='You saw the player use the '+name+' emote';
   function emote(s,name){
     const p=s.player;
     if(!emotes.includes(name)||p.ending||p.jailed||p.energy<=0||p.strike?.until>s.tick)return false;
@@ -584,11 +739,12 @@ const Town = (() => {
       a.plan==='work'||a.social?.hurt||a.social?.cooldown>s.tick||
       distance(a,s.player)>100||!streetResidents(s).includes(a)||!clearPath(a,s.player))return;
     action.seen.push(a.id);
-    const warm=random()<.35+.15*friendship(s,a);
-    const [name,line]=responses[action.name][warm?0:1];
+    const irritated=['bump','flee','witness'].includes(recent(s,a));
+    const warm=!irritated&&random()<.35+.15*friendship(s,a);
+    const [name]=responses[action.name][warm?0:1];
     const start=s.tick+2+a.id;
     a.emote={name,start,end:name==='Dance'?action.end:Math.min(start+33,action.end)};
-    note(s,a.name+' '+line+'.');
+    encounter(s,a,action.name,irritated?'Give me a second.':action.seen.length===1?({Cry:'You okay?',Dance:'Nice moves!',Wave:'Hey!',Heart:'Aw!',Laugh:'What’s funny?',Cheer:'Yeah!',Shrug:'Beats me.',Clap:'Encore!'})[action.name]:null);
   }
   const station=16;
   const punchCost=4;
@@ -608,6 +764,9 @@ const Town = (() => {
     delete a.approachUntil;
     (p.friends??={})[a.id]={level:0,period:s.issue};
     if(a.id===1)s.rumors.confidence=false;
+    encounter(s,a,'hit');
+    speech.delete(s);
+    for(const other of witnesses(s,a,95))if(other!==a)encounter(s,other,'witness','Hey! Leave '+a.name+' alone!');
     a.hitAt=s.tick;
     a.wakeAt=s.tick+20+Math.floor(random()*41);
     delete a.strike;
@@ -621,12 +780,13 @@ const Town = (() => {
   }
   function arrest(s){
     const p=s.player;
-    if(!s.officer||p.ending)return;
+    if(!s.officer||p.ending||p.jailed)return;
     const {x,y}=places[station].door;
     Object.assign(p,{x,y,prevX:x,prevY:y,jailed:true,arrests:(p.arrests||0)+1,
       walking:false,target:null,route:[],seated:false});
     s.trackedRoom=null;
     s.officer=null;
+    s.returning=[];
     if(s.online)p.releaseAt=s.time+360*ticksPerMinute;
     note(s,'Arrested for fighting. Six hours in jail.');
   }
@@ -650,12 +810,15 @@ const Town = (() => {
     expireChase(s);
     if(s.returning?.length)s.returning=s.returning.filter(a=>{
       a.prevX=a.x;a.prevY=a.y;
+      if(officerDown(s,a))return true;
       if(advance(a,a.route[0],2.45))a.route.shift();
       return a.route.length;
     });
     const officer=s.officer,p=s.player;
-    if(!officer||p.ending)return;
+    if(!officer||p.ending||p.jailed)return;
     officer.prevX=officer.x;officer.prevY=officer.y;
+    if(officerDown(s,officer))return;
+    if(p.jailed)return;
     const direct=clearPath(officer,p);
     if(!direct&&(!officer.route.length||s.tick%20===0)){
       officer.route=destination(officer,{x:p.x,y:p.y});
@@ -663,7 +826,66 @@ const Town = (() => {
     if(direct)officer.route=[];
     const goal=direct?p:officer.route[0];
     if(advance(officer,goal,2.45))officer.route.shift();
-    if(distance(officer,p)<13&&clearPath(officer,p))arrest(s);
+    if(!officerDown(s,officer)&&distance(officer,p)<13&&clearPath(officer,p))arrest(s);
+  }
+  // Workplace, start hour, preferred afternoon activity. Every shift lasts four hours.
+  const roster=[[3,9,3],[0,9,2],[10,10,14],[9,11,2],[2,12,14],[1,13,3]];
+  const activities=[2,3,14,11,13,0];
+  function validPlan(ids){
+    return Array.isArray(ids)&&ids.length===roster.length&&ids.every(id=>activities.includes(id));
+  }
+  function schedule(s,a){
+    const {day,hour,minute}=clock(s);
+    const [job,start,preferred]=roster[a.id];
+    const working=hour>=start&&hour<start+4;
+    let target=5,plan='visit';
+    if(!working&&a.intentUntil>s.tick)return;
+    if(working){target=job;plan='work';}
+    else if(hour===8&&minute<1)target=a.home;
+    else if(hour===8&&a.id===(day-1)%4)target=11;
+    else if(hour>=8&&hour<start)target=a.home;
+    else if(hour>=start+4&&hour<start+5)target=0;
+    else if(hour>=start+5&&hour<20)target=s.agenda?.day===day&&validPlan(s.agenda.ids)?s.agenda.ids[a.id]:preferred;
+    else if(hour>=20&&hour<22)target=a.id%2?7:3;
+    // Darrow checks the board before taking a short opening cover.
+    if(a.id===1&&hour===8&&a.coverDay!==day&&a.cash<a.savingsTarget){
+      // If the listing expired en route, stay for the scheduled shift
+      // instead of shuttling back and forth to read the board again.
+      if(a.plan==='cover'&&a.knows!==s.issue)a.coverDay=day;
+      target=a.knows===s.issue&&!s.claimed?0:4;
+      plan=target===0?'cover':'seek';
+    }
+    if(a.id===1&&hour===8&&a.coverDay===day){target=0;plan='visit';}
+    if(a.target!==target||a.plan!==plan){
+      a.target=target;a.plan=plan;a.version++;delete a.path;
+    }
+    if(working)delete a.approachUntil;
+  }
+  function commute(s,a){
+    const goal=places[a.target];
+    if(distance(a,goal)<(trafficByTown.has(s)?17:1))return true;
+    if(!a.path?.length)a.path=clearPath(a,goal)?[goal]:destination(a,goal);
+    const speed=.95+a.id*.035;
+    const next={x:a.x,y:a.y};
+    const reached=advance(next,a.path[0],speed);
+    if(trafficByTown.has(s)){
+      const bodies=[s.player,...streetResidents(s),...(s.visitors||[])];
+      const obstructed=q=>bodies.some(b=>a!==b&&!b.hidden&&bodyDistance(q,b)<14&&bodyDistance(q,b)<bodyDistance(a,b));
+      if(obstructed(next)){
+        // Keep right around oncoming walkers, with a left escape by a wall.
+        for(const side of [1,-1]){
+          const slip={x:a.x-(next.y-a.y)*side,y:a.y+(next.x-a.x)*side};
+          if(!obstructed(slip)&&clearPath(a,slip)&&!traffic(s).some(car=>carContact(slip,car))){
+            Object.assign(a,slip);
+            break;
+          }
+        }
+        return false;
+      }
+    }
+    Object.assign(a,next);
+    if(reached)a.path.shift();
+    return !a.path.length;
   }
   function step(s,conversationPartner=null,updateClock=true){
     if(s.player.jailed||s.player.ending||energyDepleted(s.player))return;
@@ -686,6 +908,7 @@ const Town = (() => {
     }
     const cloud=fartCloud(s);
     for(const a of s.people){
+      if(a.contact&&bodyDistance(p,a)>20)delete a.contact;
       if(a===conversationPartner||s.tick<a.wakeAt)continue;
       const reaction=cloud?.reactions.get(a);
       if(reaction){
@@ -702,34 +925,33 @@ const Town = (() => {
         }
         continue;
       }
+      schedule(s,a);
+      const wait=attention.get(s);
+      if(a.pauseUntil>s.tick)continue;
       if(a.emote?.end<=s.tick)delete a.emote;
       if(!a.emote&&p.emote)respondToEmote(s,a);
       if(a.emote)continue;
+      if(wait?.a===a&&wait.end>s.tick&&wait.ask!==Infinity&&!busy(s,a)&&inReach(s,a))continue;
       if(a.approachUntil>s.tick&&clearPath(a,s.player)){
+        delete a.path;
         if(distance(a,s.player)>18)advance(a,s.player,1.15);
         continue;
       }
-      // A crowd can occupy the exact waypoint. Let residents arrive beside it.
-      const beside=trafficByTown.has(s)&&distance(a,places[a.target])<17;
-      const reached=beside||advance(a,places[a.target],0.95+a.id*.035);
-      if(!reached)continue;
-      if(a.target===4 && a.knows!==s.issue && !s.claimed)learn(s,a);
-      if(a.target===0 && a.plan==='work' && claim(s,a))a.rest=40;
-      if(!s.claimed && a.knows!==s.issue && s.people.some(b=>b.knows===s.issue&&distance(a,b)<32)){
-        learn(s,a);note(s,a.name+' heard about the opening.');
+      if(!commute(s,a))continue;
+      if(a.target===4&&a.knows!==s.issue&&!s.claimed)learn(s,a);
+      if(a.plan==='cover'&&claim(s,a))a.coverDay=clock(s).day;
+      if(!a.dwellUntil&&a.plan!=='work'&&a.plan!=='cover'){
+        const duration=120+((s.tick+a.id*37)%240);
+        a.dwellUntil=s.tick+duration;
+        a.rest=duration;
       }
-      if(--a.rest<=0){
-        const {day,hour}=clock(s);
-        if(hour>=8&&hour<12&&a.id===(day-1)%4&&a.laundryDay!==day&&a.plan!=='work'){
-          a.plan='visit';
-          a.target=11;
-          a.laundryDay=day;
-          a.rest=1100;
-          continue;
-        }
-        const actions=choices(s,a);
-        decide(s,a,actions.includes('work')&&a.cash<a.savingsTarget?'work':(s.tick+a.id)%3===0?'seek':'visit');
-        a.rest=25+a.id*5;
+      if(a.dwellUntil&&s.tick>=a.dwellUntil){
+        delete a.dwellUntil;
+        a.rest=0;
+      }
+      if(a.plan==='work'&&a.target===roster[a.id][0]&&!a.shiftEnd){
+        const {day}=clock(s);
+        a.shiftEnd=((day-1)*24+roster[a.id][1]+4-8)*60*ticksPerMinute;
       }
     }
     updateRumors(s);
@@ -1135,6 +1357,7 @@ const Town = (() => {
     Object.assign(a,{x:x-15,y,prevX:x-15,prevY:y,target:0,rest:60,plan:'visit'});
     advanceClock(s,meal.minutes*ticksPerMinute);
     if(!p.ending)befriend(s,a);
+    encounter(s,a,'lunch');
     note(s,'You shared lunch with '+a.name+' at the Diner.');
     return {ok:true,line:'Glad we did this. Next time I’m getting the toast.'};
   }
@@ -1299,6 +1522,7 @@ const Town = (() => {
     if(!resident||p.rank!==0)return '';
     if(!willing(s,resident))return 'Not today.';
     if(p.lastAsk===s.issue)return 'Give people some time before asking again.';
+    encounter(s,resident,'beg');
     p.lastAsk=s.issue;
     p.asks=(p.asks||0)+1;
     if(p.asks%2===0||friendship(s,resident)>=2){
@@ -1816,6 +2040,6 @@ const Town = (() => {
     note(s,'You earned $'+pay+' at '+places[room].name+'.');
     return 'Work complete. +$'+money(pay);
   }
-  return {create,traffic,stepTraffic,avenue,carHalfWidth,fart,bellyRub,fartCloud,fartDuration,expireChase,worldTime,joinWorld,syncWorld,night,emotes,emote,station,punchCost,inReach,punch,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
+  return {say,listener,attend,busy,fed,fartCost,fartWait,fartCooldown,fartRadius,roster,activities,validPlan,events,recent,speaking,create,traffic,stepTraffic,avenue,carHalfWidth,fart,bellyRub,fartCloud,fartDuration,expireChase,worldTime,joinWorld,syncWorld,night,emotes,emote,station,punchCost,inReach,punch,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
 })();
 if(typeof module!=='undefined')module.exports=Town;

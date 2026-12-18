@@ -17,6 +17,7 @@ async function accounts(db,secure){
     password_hash text NOT NULL, created_at timestamptz DEFAULT now(),
     last_login timestamptz DEFAULT now(), progress jsonb)`);
   // Legacy rows require an explicit operator grant.
+  await db.query('ALTER TABLE players ADD COLUMN IF NOT EXISTS solo_progress jsonb');
   await db.query('ALTER TABLE players ADD COLUMN IF NOT EXISTS approved boolean NOT NULL DEFAULT false');
   await db.query(`CREATE TABLE IF NOT EXISTS sessions (
     token_hash text PRIMARY KEY, player_id integer REFERENCES players(id) ON DELETE CASCADE,
@@ -24,7 +25,13 @@ async function accounts(db,secure){
   await db.query(`CREATE TABLE IF NOT EXISTS town_clock (
     id integer PRIMARY KEY, epoch timestamptz NOT NULL DEFAULT now())`);
   await db.query('INSERT INTO town_clock (id) VALUES (1) ON CONFLICT DO NOTHING');
-  const epoch=(await db.query('SELECT epoch FROM town_clock WHERE id=1')).rows[0].epoch.getTime();
+  await db.query('ALTER TABLE town_clock ADD COLUMN IF NOT EXISTS skipped_ms bigint NOT NULL DEFAULT 0');
+  const clock=(await db.query('SELECT epoch, skipped_ms FROM town_clock WHERE id=1')).rows[0];
+  const epoch=clock.epoch.getTime();
+  async function advanceTownTime(ms){
+    const {rows}=await db.query('UPDATE town_clock SET skipped_ms=skipped_ms+$1 WHERE id=1 RETURNING skipped_ms',[ms]);
+    return Number(rows[0].skipped_ms);
+  }
   const name=secure?'__Host-networth':'networth';
   const cookie=(res,value)=>res.setHeader('Set-Cookie',name+'='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+(value?604800:0)+(secure?'; Secure':''));
   function token(req){
@@ -82,6 +89,6 @@ async function accounts(db,secure){
     if(!result.rows.length)throw new Error('That player already has a login.');
     await db.query('DELETE FROM sessions WHERE player_id=$1',[result.rows[0].id]);
   }
-  return {user,submit,epoch,token,provision};
+  return {user,submit,epoch,token,provision,advanceTownTime,skippedMs:Number(clock.skipped_ms)||0};
 }
 module.exports={accounts};

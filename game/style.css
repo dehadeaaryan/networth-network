@@ -727,14 +727,9 @@ dialog h2 { font-size: 1.25rem; line-height: 1.2; }
 #bus-routes strong { background: #ffd694; color: #332414; border-radius: 5px; padding: 2px 6px; }
 #bus-routes small { display: block; font-weight: 500; }
 @media (max-width: 370px) { #bus-routes { grid-template-columns: 1fr; } }
-.jail-bars {
-  margin: 12px 0;
-  height: 80px;
-  border-block: 7px solid #34424f;
-  background: repeating-linear-gradient(90deg,#27313c 0 5px,#8596a0 5px 8px,transparent 8px 30px),
-    linear-gradient(155deg,#aec1c9,#394656);
-}
-#serve { margin-top: 12px; background: var(--accent); color: #231b13; }
+.jail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.jail-actions button { min-height: 36px; }
+#serve { background: var(--accent); color: #231b13; }
 #market-jump { margin-top: 8px; background: #21594b; color: #fff5db; border-color: #84bfa4; }
 #market-jump:hover { background: #306f60; }
 
@@ -938,7 +933,227 @@ meter::-webkit-meter-optimum-value { background: var(--accent); }
 
 #jail { width: min(94vw, 520px); padding: clamp(18px,4vw,28px); }
 #jail h2 { font-size: clamp(1.2rem,3vw,1.55rem); }
-#jail .jail-bars { height: 54px; margin: 16px 0; border-width: 5px; }
+#jail-art { display: block; width: 100%; margin: 12px 0; border-radius: 8px; image-rendering: pixelated; }
 #jail #sentence { color: var(--ink); font-weight: 700; }
 #jail #sentence-time { margin-top: 5px; font-size: .92rem; }
 #serve:disabled { opacity: .72; color: var(--ink); background: var(--glass-control); border-color: var(--glass-edge); }
+
+#street-callout { border-color: var(--accent); }
+#room-actions .food-shelf button.shelf-item {
+  background-image: linear-gradient(155deg, #ffffff16, #00000019);
+  box-shadow: inset 0 1px #ffffff24, 0 3px 0 #21180c44;
+  text-align: start;
+}
+#room-actions .food-shelf button.shelf-item:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 1px #ffffff24;
+}
+
+/* Fit the game to the visible browser area, keeping controls inside safe edges. */
+:root {
+  --app-height: 100vh;
+}
+@supports (height: 100dvh) {
+  :root { --app-height: 100dvh; }
+}
+main {
+  inset: 0 0 auto;
+  height: var(--app-height);
+}
+.stage #street {
+  position: absolute;
+  inset: 0;
+}
+.login {
+  min-height: var(--app-height);
+  padding: max(22px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(22px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+#logout {
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+}
+@media (pointer: coarse) {
+  main {
+    top: var(--visible-top, 0px);
+    height: var(--visible-height, var(--app-height));
+  }
+  .stage:has(#street) {
+    --map-top: calc(var(--hud-top) + 98px);
+  }
+  .stage[data-energy] {
+    filter: none;
+  }
+  .stage[data-energy="exhausted"] :is(#street,#room-art) {
+    animation: none;
+  }
+  .opening {
+    padding-inline: var(--hud-left) var(--hud-right);
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .stage #street { touch-action: none; }
+  dialog {
+    max-height: calc(var(--visible-height, var(--app-height)) - 32px);
+    overflow: auto;
+  }
+  #login input, main :is(#street-input,#chat-input,input:not([type=range])) {
+    font-size: 16px;
+  }
+  .mobile-keyboard .hud-vitals,
+  .mobile-keyboard .hud-objective,
+  .mobile-keyboard #minimap,
+  .mobile-keyboard #street-actions { display: none; }
+  .mobile-keyboard #chat[open] {
+    margin-bottom: calc(var(--visible-bottom, 0px) + 8px);
+    max-height: calc(var(--visible-height, var(--app-height)) - 16px);
+  }
+}
+@media (pointer: coarse) and (max-width: 780px) {
+  .hud-tools {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-block: 2px;
+  }
+  .hud-tools .tool { flex: 0 0 auto; }
+  .hud-bottom { gap: 4px; }
+  #vitals, #skills { padding: 4px 7px; }
+  #stats { gap: 3px; }
+  .street-stack #street-chat { padding: 6px; gap: 5px; }
+  #street-form :is(button,input) { min-height: 40px; }
+}
+@media (pointer: coarse) and (max-height: 500px) {
+  .stage:has(#street) { --map-top: calc(var(--hud-top) + 46px); }
+  .hud-top { flex-direction: row; }
+  .stage #minimap, .hud-bottom #skills, .hud-bottom .hud-objective { display: none; }
+  #interior { padding-bottom: calc(var(--hud-bottom) + 43px); }
+}
+
+.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#settings-status:not(:empty) { margin-top: 10px; }
+.street-stack {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  background: var(--glass-sheen), var(--glass);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+#street-chat {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.street-stack .hud-objective { border-top: 1px solid var(--glass-edge); }
+.stage:has(#interior:not([hidden])) .street-stack .hud-objective { border-top: 0; }
+.stage:has(#interior:not([hidden])) .street-stack { display: none; }
+
+.street-sleeping :is(.hud, #street-action, #street) { pointer-events: none; }
+.street-sleeping .hud :is(button,input) { visibility: hidden; }
+
+/* Run Editor controls share sizing, corners and alignment in every section. */
+#debug {
+  --editor-control-height: 42px;
+  --editor-control-radius: 9px;
+}
+#debug :is(button,input,select) {
+  min-height: var(--editor-control-height);
+  border-radius: var(--editor-control-radius);
+}
+#debug button {
+  padding: 8px 12px;
+  font-size: .88rem;
+  line-height: 1.2;
+  border: 1px solid var(--glass-edge);
+}
+#debug-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(88px,1fr));
+  gap: 6px;
+}
+#debug-tabs button { min-width: 0; padding-inline: 5px; }
+#debug-fields section { align-items: end; }
+#debug-fields section > button {
+  align-self: end;
+  width: 100%;
+  white-space: normal;
+}
+#debug-fields :is(input,select) {
+  height: var(--editor-control-height);
+  border: 1px solid var(--glass-edge);
+}
+#debug :is(button,input,select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+#debug footer { gap: 6px; }
+@media(max-width: 490px) {
+  #debug { --editor-control-height: 44px; }
+  #debug-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #debug button { padding-inline: 8px; }
+  #debug-fields section:not([hidden]) { gap: 10px; }
+  #debug-fields :is(input,select) { font-size: 16px; }
+}
+
+/* Keep navigation distinct from the actions that spend money or time. */
+.menu-actions,
+.jail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.menu-actions > :is(button,a),
+.jail-actions > button,
+.room-footer > button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.menu-actions > a {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink);
+  background: var(--glass-control);
+}
+.room-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  padding-block: 9px 2px;
+  background: var(--paper);
+  border-top: 1px solid var(--glass-edge);
+}
+.room-dialogue {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--glass-control);
+}
+.room-dialogue strong { display: block; margin-bottom: 3px; color: var(--ink); }
+#room-actions .action-group-buttons button {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  align-items: center;
+  gap: 9px;
+  min-height: 58px;
+  padding: 9px 10px;
+  line-height: 1.25;
+}
+#room-actions .service-icon { float: none; margin: 0; width: 32px; height: 32px; }
+.service-copy { min-width: 0; overflow-wrap: anywhere; }
+#room-actions .action-details { line-height: 1.35; }
+#room-actions .food-shelf .product-name { overflow-wrap: anywhere; }
+.jail-actions button { white-space: normal; }
+#interview-answers button, #chat-topics button { min-height: 40px; }
+#schedule-hours li { flex-wrap: wrap; border-bottom: 1px solid var(--glass-edge); padding-block: 6px; }
+@media (pointer: coarse) {
+  .menu-actions > :is(button,a), .jail-actions > button, .room-footer > button { min-height: 44px; }
+}

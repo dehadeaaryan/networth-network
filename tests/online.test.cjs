@@ -63,9 +63,9 @@ test('rest takes real time, a nap is limited to once daily and full sleep resets
   T.joinWorld(s,0,17);
   p.energy=9;
   T.sleep(s);
-  T.syncWorld(s,19999);
+  T.syncWorld(s,5999);
   assert.equal(p.energy,9);
-  T.syncWorld(s,20000);
+  T.syncWorld(s,6000);
   assert.equal(p.energy,49);
   assert.equal(p.health,77);
   assert.equal(T.canSleep(s),false);
@@ -201,16 +201,36 @@ test('HTTP access requires an operator grant and a live session',async t=>{
     const limit=setTimeout(()=>reject(new Error('Missing chat broadcast')),3000);
     function receive(raw){
       const data=JSON.parse(raw);
-      if(data.type!=='say')return;
+      if(data.type!=='callout')return;
       clearTimeout(limit);
       ws.off('message',receive);
       resolve(data);
     }
     ws.on('message',receive);
   });
-  ws.send(JSON.stringify({type:'say',text:'x'.repeat(241)}));
-  ws.send(JSON.stringify({type:'say',username:'neighbor',text:' hello\nthere '}));
-  assert.deepEqual(await notice,{type:'say',username:'friend',text:'hello there'});
+  ws.send(JSON.stringify({type:'callout',text:'x'.repeat(241)}));
+  ws.send(JSON.stringify({type:'callout',username:'neighbor',text:' hello\nthere '}));
+  assert.deepEqual(await notice,{type:'callout',username:'friend',text:'hello there'});
+  function receiveType(type){
+    return new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>{ws.off('message',receive);reject(new Error('Missing '+type));},3000);
+      function receive(raw){
+        const frame=JSON.parse(raw);
+        if(frame.type!==type)return;
+        clearTimeout(timeout);
+        ws.off('message',receive);
+        resolve(frame);
+      }
+      ws.on('message',receive);
+    });
+  }
+  const synced=receiveType('sync');
+  ws.send(JSON.stringify({type:'sync',sent:0}));
+  const deadline=(await synced).elapsed+10000;
+  const advanced=receiveType('clock');
+  ws.send(JSON.stringify({type:'hide',waitUntil:deadline}));
+  assert.ok((await advanced).elapsed>=deadline);
+
   const state=T.create();
   state.player.cash=123;
   const save=()=>ws.send(JSON.stringify({type:'save',username:'neighbor',id:2,state}));

@@ -1139,7 +1139,7 @@ test('a punch hurts trust and leads to a timed sentence, then release at the sta
   assert.equal(T.friendship(s,a),0);
   assert.ok(a.social.hurt);
   assert.ok(s.officer);
-  for(let i=0;i<400&&!p.jailed;i++)T.step(s);
+  for(let i=0;i<800&&!p.jailed;i++)T.step(s);
   assert.equal(p.health,75);
   assert.equal(p.jailed,true);
   assert.equal(T.doorAt(p),T.station);
@@ -1433,6 +1433,9 @@ test('one crowd speaker, local memories, police fainting, recovery and cooldown'
   assert.equal(T.fart(s),false);
   assert.equal(T.fartWait(s),9000);
   T.step(s);
+  assert.ok(s.officer.escorting);
+  assert.ok(!p.jailed);
+  for(let i=0;i<500&&!p.jailed;i++)T.step(s);
   assert.ok(p.jailed);
 });
 
@@ -1473,7 +1476,7 @@ test('only a nearby available listener waits, asks once, and moves on',()=>{
   const tick=()=>{T.step(s);T.attend(s,T.listener(s));};
   assert.equal(T.listener(s),a);
   assert.equal(T.attend(s,a),a);
-  for(let i=0;i<59;i++)tick();
+  for(let i=0;i<199;i++)tick();
   assert.equal(a.x,366);
   assert.equal(T.speaking(s),null);
   tick();
@@ -1522,4 +1525,99 @@ test('walking into another person gives steady contact without crossing or snapp
     assert.ok(a.x-p.x>=14);
     assert.ok(p.x>x&&p.x-x<1);
   }
+});
+
+test('the jail bribe takes ten percent from wallet then bank balances',()=>{
+  const s=T.create(),p=s.player;
+  Object.assign(p,{jailed:true,cash:5,checking:45,savings:150,arrests:2});
+  assert.equal(T.bribePrice(s),20);
+  assert.equal(T.bribe(s),true);
+  assert.equal(p.cash,0);
+  assert.equal(p.checking,30);
+  assert.equal(p.arrests,2);
+  assert.equal(p.jailed,false);
+  assert.equal(T.bribePrice(s),18);
+  assert.equal(T.bribe(s),false);
+});
+
+test('morning visitors move on and employees leave the sidewalk during shifts',()=>{
+  const s=T.create();
+  T.traffic(s);
+  const alia=s.people[2];
+  for(let i=0;i<400;i++)T.step(s);
+  assert.notEqual(alia.target,alia.home);
+  s.time=2*T.ticksPerDay/24;
+  for(let i=0;i<1200;i++)T.step(s);
+  assert.ok(alia.shiftEnd>s.time);
+  assert.ok(!T.streetResidents(s).includes(alia));
+  s.time=6*T.ticksPerDay/24;
+  T.step(s);
+  assert.ok(T.streetResidents(s).includes(alia));
+});
+
+test('residents choose free benches away from Main Street and leave for work',()=>{
+  const s=T.create();
+  T.traffic(s);
+  s.time=T.ticksPerDay/24;
+  Object.assign(s.player,{x:675,y:-101,seated:true});
+  const alia=s.people[2],luke=s.people[4];
+  for(let i=0;i<1400;i++)T.step(s);
+  assert.ok(alia.seated&&luke.seated);
+  assert.notEqual(alia.x,675);
+  assert.ok(alia.y<0&&luke.x<0);
+  assert.notEqual(alia.bench,luke.bench);
+  s.time=2*T.ticksPerDay/24;
+  T.step(s);
+  assert.equal(alia.plan,'work');
+  assert.equal(alia.seated,false);
+  assert.equal(luke.seated,true);
+});
+
+test('street sleep keeps traffic moving without double charging time or spamming witnesses',()=>{
+  const s=T.create(),scene={};
+  Object.assign(s.player,{x:145,y:T.avenue(145)});
+  const car=T.traffic(s)[0],start=car.x;
+  T.stepOutdoorSleep(s,scene,()=>false);
+  assert.equal(T.speaking(s),null);
+  T.stepOutdoorSleep(s,scene,()=>true);
+  const speaker=T.speaking(s);
+  assert.equal(T.recent(s,s.people[speaker.id]),'roadNap');
+  for(let i=0;i<100;i++)T.stepOutdoorSleep(s,scene,()=>true);
+  assert.equal(T.speaking(s),null);
+  assert.notEqual(car.x,start);
+  assert.equal(s.time,0);
+  assert.equal(s.tick,102);
+});
+
+test('outdoor sleep preserves nearby walkers across a change to the night roster',()=>{
+  const s=T.create();
+  s.time=10*T.ticksPerDay/24;
+  s.player.energy=10;
+  const before=T.streetResidents(s).map(a=>[a,a.x,a.y]);
+  T.sleep(s);
+  assert.equal(T.clock(s).hour,2);
+  for(const [a,x,y] of before){
+    assert.equal(a.x,x);
+    assert.equal(a.y,y);
+    assert.ok(T.streetResidents(s).includes(a));
+  }
+});
+
+test('ground props stop fast movement, allow sliding and route around both ends',()=>{
+  const s=T.create(),p=s.player;
+  const box=[350,230,365,250];
+  T.setScenery([box]);
+  try{
+    Object.assign(p,{x:340,y:240});
+    T.walk(s,{x:380,y:240},50);
+    assert.ok(p.x<350);
+    T.walk(s,{x:355,y:245},20);
+    assert.equal(p.y,245);
+    assert.ok(p.x<350);
+    const route=T.destination(p,{x:380,y:240});
+    assert.ok(route.length>1);
+    for(const goal of route)T.walk(s,goal,100);
+    assert.deepEqual([p.x,p.y],[380,240]);
+    assert.ok(T.destination(p,{x:360,y:240}).at(-1).x>365);
+  }finally{T.setScenery([]);}
 });

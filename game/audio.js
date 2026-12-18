@@ -206,6 +206,18 @@ function streetSteps(s){
   }
   for(const [key,gait] of walkers)if(now>gait.next+1)walkers.delete(key);
 }
+function leaves(pluck){
+  const data=new Float32Array(Math.floor(rate*(pluck ? .36 : .24)));
+  let previous=0;
+  for(let i=0;i<data.length;i++){
+    const t=i/data.length,noise=Math.random()*2-1,crisp=noise-previous*.75;
+    previous=noise;
+    const flutter=.55+.45*Math.sin(t*Math.PI*(pluck?9:5))**2;
+    data[i]=crisp*Math.sin(Math.PI*t)*flutter*.12;
+    if(pluck&&t<.2)data[i]+=Math.sin(2*Math.PI*680*i/rate)*Math.exp(-24*t)*.14;
+  }
+  return data;
+}
 function play(name,volume=1){
   if(!effectsBus||!effects.audible()||document.hidden)return;
   const now=context.currentTime;
@@ -221,7 +233,7 @@ function play(name,volume=1){
     lastCue=now;
   }
   if(!buffers.has(name)){
-    const data=name==='growl'?growl():name==='toot'?toot():name.startsWith('step-')?gravelStep(Number(name.slice(5))):name==='paper'?pageSwoosh():render(sounds[name]);
+    const data=name==='pluck'||name==='leaves'?leaves(name==='pluck'):name==='growl'?growl():name==='toot'?toot():name.startsWith('step-')?gravelStep(Number(name.slice(5))):name==='paper'?pageSwoosh():render(sounds[name]);
     const buffer=context.createBuffer(1,data.length,rate);
     buffer.copyToChannel(data,0);
     buffers.set(name,buffer);

@@ -4,29 +4,49 @@
 function connectTown(join,disconnected,onMessage){
   const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/live');
   let offset=0,seed,username,joined=false,lastSave=-Infinity;
-  let visitors=[];
+  let visitors=[],effects=new Map(),leaving=false;
+  const callouts=new Map();
   const elapsed=()=>performance.now()+offset;
   function send(message){
     if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify(message));
   }
   function sync(){send({type:'sync',sent:performance.now()});}
-  function save(){
+  function save(exit=false){
     if(!joined||!s.online||arrivalStarted!==null)return;
-    const {visitors,rest,realMs,...state}=s;
+    const {visitors,visitorEffects,rest,realMs,...state}=s;
     state.fartReady=elapsed()+Town.fartWait(s);
     state.player={...p,target:null,route:[],walking:false};
     const chaseLeft=s.officer?Math.max(0,s.officer.until-(s.realMs??performance.now())):0;
-    send({type:'save',chaseLeft,state:p.ending||p.energy<=0?null:state});
+    send({type:'save',exit,chaseLeft,state:p.ending||p.energy<=0?null:state});
     lastSave=performance.now();
   }
   function publish(){
     if(!joined||!s.online)return;
-    if(room!==null||p.jailed||p.ending||arrivalStarted!==null)send({type:'hide'});
-    else send({type:'move',x:p.x,y:p.y,outfit:Town.outfitId(p),bottom:Town.bottomId(p),seated:p.seated,emote:p.emote?.name});
+    if(socket.bufferedAmount>4096)return;
+    const cloud=Town.fartCloud(s),officer=s.officer||s.returning?.[0];
+    const visibleEffects={
+      cloud:cloud&&{x:cloud.x,y:cloud.y,age:Math.max(0,s.realMs-cloud.start)},
+      officer:officer&&{x:officer.x,y:officer.y,escorting:officer.escorting,down:cloud?.reactions.has(officer)}
+    };
+    if(room!==null||p.jailed||p.ending||arrivalStarted!==null||s.rest){
+      let waitUntil=s.rest?.end;
+      if(p.jailed&&p.releaseAt>s.time){
+        let lo=elapsed(),hi=lo+720000;
+        while(hi-lo>1){
+          const mid=Math.floor((lo+hi)/2);
+          if(Town.worldTime(mid)>=p.releaseAt)hi=mid;else lo=mid;
+        }
+        waitUntil=hi;
+      }
+      send({type:'hide',waitUntil,...visibleEffects});
+    }
+    else {
+      send({...visibleEffects,strike:p.strike?.until>s.tick?p.strike:null,rubbing:!!Town.bellyRub(s),type:'move',x:p.x,y:p.y,outfit:Town.outfitId(p),bottom:Town.bottomId(p),seated:p.seated,emote:p.emote?.name});
+    }
     if(performance.now()-lastSave>=5000)save();
   }
   const heartbeat=setInterval(sync,15000);
-  const broadcast=setInterval(publish,100);
+  const broadcast=setInterval(publish,50);
   const timeout=setTimeout(()=>{if(!joined)socket.close();},10000);
   socket.onmessage=event=>{
     const data=JSON.parse(event.data);
@@ -39,19 +59,42 @@ function connectTown(join,disconnected,onMessage){
       joined=true;
       sync();
       join(data.save);
-    }else if(data.type==='say'&&joined){
-      if(data.username!==username)onMessage(data.username,data.text);
+    }else if(data.type==='saved'){
+      if(leaving)location.reload();
+    }else if(data.type==='callout'&&joined){
+      if(data.username!==username){
+        callouts.set(data.username,{text:data.text,until:now+4000});
+        onMessage(data.username,data.text);
+      }
+    }else if(data.type==='clock'){
+      offset=data.elapsed-now;
     }else if(data.type==='sync'){
       offset=data.elapsed-(data.sent+now)/2;
     }else if(data.type==='street'&&joined){
+      for(const [name,line] of callouts)if(line.until<=now)callouts.delete(name);
+      const nextEffects=new Map();
+      for(const effect of data.effects||[]){
+        if(effect.username===username)continue;
+        const old=effects.get(effect.username);
+        if(effect.cloud){
+          const start=now-effect.cloud.age;
+          effect.cloud.start=old?.cloud&&old.cloud.x===effect.cloud.x&&old.cloud.y===effect.cloud.y&&
+            start-old.cloud.start<1000?old.cloud.start:start;
+        }
+        if(effect.officer)Object.assign(effect.officer,interpolation(effect.officer,old?.officer,now));
+        nextEffects.set(effect.username,effect);
+      }
+      effects=nextEffects;
+      s.visitorEffects=[...effects.values()];
       visitors=data.actors.filter(a=>a.username!==username).map(a=>{
         const old=visitors.find(v=>v.username===a.username);
         if(old?.networkX===a.x&&old.networkY===a.y){
           Object.assign(a,{networkX:a.x,networkY:a.y,x:old.x,y:old.y});
         }
-        const previous=old&&Math.hypot(old.x-a.x,old.y-a.y)<50?old:a;
+        const transition=interpolation(a,old,now);
         const emote=a.emote?(old?.emote?.name===a.emote?old.emote:{name:a.emote,start:s.tick,end:Infinity}):null;
-        return {...a,remote:true,emote,prevX:previous.x,prevY:previous.y,received:now};
+        const strike=a.strike?{...a.strike,until:old?.strike?.until??s.tick+7}:null;
+        return {...a,...transition,officer:effects.get(a.username)?.officer,strike,callout:callouts.get(a.username),remote:true,emote};
       });
       s.visitors=visitors;
     }
@@ -68,5 +111,18 @@ function connectTown(join,disconnected,onMessage){
     if(document.hidden)save();else sync();
   });
   window.addEventListener('pagehide',()=>{save();socket.close();});
-  return {save,elapsed,say(text){send({type:'say',text});},get seed(){return seed;}};
+  return {save,elapsed,leave(){leaving=true;save(true);},say(text){send({type:'callout',text});},get seed(){return seed;}};
+}
+
+function interpolation(next,previous,now){
+  if(!previous||Math.hypot(next.x-previous.x,next.y-previous.y)>=50)
+    return {prevX:next.x,prevY:next.y,received:now};
+  if(previous.x===next.x&&previous.y===next.y)
+    return {prevX:previous.prevX,prevY:previous.prevY,received:previous.received};
+  const fraction=Math.max(0,Math.min(1,(now-previous.received)/65));
+  return {
+    prevX:previous.prevX+(previous.x-previous.prevX)*fraction,
+    prevY:previous.prevY+(previous.y-previous.prevY)*fraction,
+    received:now
+  };
 }

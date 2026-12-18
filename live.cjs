@@ -5,7 +5,22 @@ const T=require('./game/town.js');
 function attachLive(server,db,accounts,allowed){
   const wss=new WebSocketServer({noServer:true,maxPayload:65536});
   const players=new Map();
-  const elapsed=()=>Math.max(0,Date.now()-accounts.epoch);
+  let skipped=accounts.skippedMs, skipping=false;
+  const elapsed=()=>Math.max(0,Date.now()-accounts.epoch)+skipped;
+  async function skipWhenEveryoneWaits(){
+    if(skipping||!players.size)return;
+    const now=elapsed(),wall=Date.now();
+    const waiting=[...players.values()].map(ws=>ws.waiting);
+    if(waiting.some(task=>!task||task.seen<wall-600||task.end<=now))return;
+    const amount=Math.floor(Math.min(...waiting.map(task=>task.end))-now);
+    if(amount<=0)return;
+    skipping=true;
+    try{
+      skipped=await accounts.advanceTownTime(amount);
+      const frame=JSON.stringify({type:'clock',elapsed:elapsed()});
+      for(const peer of players.values())if(peer.readyState===peer.OPEN)peer.send(frame);
+    }finally{skipping=false;}
+  }
   server.on('upgrade',async(req,socket,head)=>{
     socket.on('error',()=>socket.destroy());
     try{
@@ -41,16 +56,16 @@ function attachLive(server,db,accounts,allowed){
     }).catch(()=>ws.close(1011));
     ws.on('message',async raw=>{
       if(!ready||players.get(id)!==ws||ws.readyState!==ws.OPEN)return;
-      if(++messages>600)return ws.close(1008);
+      if(++messages>900)return ws.close(1008);
       try{
         const data=JSON.parse(raw);
-        if(data.type==='say'){
+        if(data.type==='callout'){
           if(typeof data.text!=='string'||data.text.length>240||Date.now()<nextChat)return;
           const text=data.text.replace(/[\p{Cc}\p{Cf}]/gu,' ').trim();
           if(!text)return;
           nextChat=Date.now()+1000;
           if((await accounts.user(req))?.id!==id||players.get(id)!==ws)return ws.close(4002,'Signed out');
-          const message=JSON.stringify({type:'say',username,text});
+          const message=JSON.stringify({type:'callout',username,text});
           for(const peer of players.values()){
             if(peer.readyState===peer.OPEN&&peer.bufferedAmount<65536)peer.send(message);
           }
@@ -66,15 +81,30 @@ function attachLive(server,db,accounts,allowed){
             AND EXISTS (SELECT 1 FROM sessions WHERE player_id=$2 AND token_hash=$3 AND expires>now())`,
             [save?JSON.stringify(save):null,id,ws.session]);
           if(!result.rowCount)ws.close(4002,'Signed out');
-        }else if(data.type==='hide')ws.actor=null;
-        else if(data.type==='move'){
-          const {x,y,outfit,bottom,seated,emote}=data;
+          else if(data.exit===true)ws.send(JSON.stringify({type:'saved'}));
+        }else if(data.type==='hide'||data.type==='move'){
           const b=T.bounds;
+          const point=value=>value&&Number.isFinite(value.x)&&Number.isFinite(value.y)&&
+            value.x>=b.left&&value.x<=b.right&&value.y>=b.top&&value.y<=b.bottom;
+          const cloud=point(data.cloud)&&Number.isFinite(data.cloud.age)&&data.cloud.age>=0&&data.cloud.age<3000?
+            {x:data.cloud.x,y:data.cloud.y,start:Date.now()-data.cloud.age}:null;
+          const officer=point(data.officer)?{x:data.officer.x,y:data.officer.y,down:data.officer.down===true,escorting:data.officer.escorting===true}:null;
+          ws.effects=cloud||officer?{username,cloud,officer}:null;
+          if(data.type==='hide'){
+            ws.actor=null;
+            const end=data.waitUntil,now=elapsed();
+            ws.waiting=Number.isFinite(end)&&end>now&&end<=now+720000?{end,seen:Date.now()}:null;
+            return;
+          }
+          ws.waiting=null;
+          const {x,y,outfit,bottom,seated,emote}=data;
           if(!Number.isFinite(x)||!Number.isFinite(y)||x<b.left||x>b.right||y<b.top||y>b.bottom)return;
           if(typeof outfit!=='string'||typeof bottom!=='string'||
             !Object.hasOwn(T.outfits,outfit)||!Object.hasOwn(T.outfits,bottom)||
             T.outfits[outfit].bottom||(bottom!=='none'&&!T.outfits[bottom].bottom))return;
-          ws.actor={username,x,y,outfit,bottom,seated:!!seated,emote:T.emotes.includes(emote)?emote:null};
+          const strike=point(data.strike)&&Math.hypot(x-data.strike.x,y-data.strike.y)<=30?
+            {x:data.strike.x,y:data.strike.y}:null;
+          ws.actor={strike,rubbing:data.rubbing===true,username,x,y,outfit,bottom,seated:!!seated,emote:T.emotes.includes(emote)?emote:null};
         }
       }catch{ws.close(1008);}
     });
@@ -83,9 +113,16 @@ function attachLive(server,db,accounts,allowed){
   }
   const timer=setInterval(()=>{
     if(!players.size)return;
-    const frame=JSON.stringify({type:'street',actors:Array.from(players.values(),ws=>ws.actor).filter(Boolean)});
-    for(const ws of players.values())if(ws.bufferedAmount<65536)ws.send(frame);
-  },100);
+    void skipWhenEveryoneWaits().catch(()=>{});
+    const wall=Date.now();
+    const effects=Array.from(players.values(),ws=>ws.effects).filter(Boolean).map(({username,cloud,officer})=>{
+      const age=cloud?wall-cloud.start:Infinity;
+      return {username,officer,cloud:age<3000?{x:cloud.x,y:cloud.y,age}:null};
+    });
+    const frame=JSON.stringify({type:'street',actors:Array.from(players.values(),ws=>ws.actor).filter(Boolean),
+      effects});
+    for(const ws of players.values())if(ws.readyState===ws.OPEN&&ws.bufferedAmount<16384)ws.send(frame);
+  },50);
   timer.unref();
   server.on('close',()=>clearInterval(timer));
   return req=>{

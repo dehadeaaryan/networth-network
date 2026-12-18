@@ -57,6 +57,31 @@ async function createServer(db){
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
         return res.end(html);
       }
+      if(req.url==='/api/solo'&&player){
+        if(req.method==='GET'){
+          const {rows}=await db.query('SELECT solo_progress FROM players WHERE id=$1',[player.id]);
+          return json(res,200,{save:rows[0]?.solo_progress??null});
+        }
+        if(req.method!=='POST')return json(res,405,{});
+        if(!allowed(req)||req.headers['content-type']!=='application/json')return json(res,403,{});
+        const chunks=[];
+        let size=0;
+        for await(const chunk of req){
+          if((size+=chunk.length)>60000)return json(res,413,{});
+          chunks.push(chunk);
+        }
+        const state=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if(!state||state.online||!Number.isSafeInteger(state.tick)||state.tick<0||
+          !Number.isFinite(state.time)||state.time<0||!Number.isFinite(state.player?.x)||
+          !Number.isFinite(state.player?.y)||!Number.isFinite(state.player?.energy)||
+          !Array.isArray(state.people)||state.people.length!==residents.length||
+          !state.people.every((a,id)=>a?.id===id&&Number.isFinite(a.x)&&Number.isFinite(a.y)&&town.places[a.target]))
+          return json(res,400,{});
+        const result=await db.query(`UPDATE players SET solo_progress=$1 WHERE id=$2 AND approved
+          AND EXISTS (SELECT 1 FROM sessions WHERE player_id=$2 AND token_hash=$3 AND expires>now())`,
+          [JSON.stringify(state),player.id,auth.token(req)]);
+        return json(res,result.rowCount?200:401,{});
+      }
       if(req.method==='GET' && req.url==='/api/status')return json(res,200,{chat:Boolean(key)});
       if(req.method==='GET' && files.has(req.url)){
         const file=files.get(req.url);

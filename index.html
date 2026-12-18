@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-account=""><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en" data-account=""><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Networth Network</title><link rel="stylesheet" href="game/style.css">
 <main aria-label="Networth Network" class="arriving">
 <div id="police-lights" hidden aria-hidden="true"></div>
@@ -13,6 +13,7 @@
   </div>
   <div class="modes">
     <button id="online" hidden>Play Online</button>
+    <button id="continue-solo" hidden>Continue Solo</button>
     <button id="play">Play Solo</button>
     <div id="mode-status" role="status"></div>
   </div>
@@ -26,7 +27,7 @@
     <p class="arrival-cue">Outside the Diner, a company rep waves a delivery slip in the cook’s face. “Just sign it.”</p>
   </div>
   <button id="arrive">Step off the bus</button>
-</section><button id="street-action" hidden></button><dialog id="chat" aria-labelledby="chat-name"><header class="chat-header"><h2 id="chat-name"></h2><button id="chat-close">Done</button></header><div id="chat-friendship" hidden><span id="relationship"></span> <meter id="chat-friendship-meter" min="0" max="3" value="0"></meter> <span id="chat-friendship-value"></span></div><p id="resident-opener" hidden></p><div id="chat-log" role="log"></div><div id="chat-topics" aria-label="Conversation topics"></div><form id="chat-form"><input id="chat-input" aria-label="Message" maxlength="500" required placeholder="Say something…"><button id="chat-send">Send</button></form><p id="chat-status" role="status"></p><button id="chat-fallback" hidden>Use answer choices</button><button id="promise-accept" hidden>Promise to work at 8 AM</button></dialog><section id="interior" hidden aria-labelledby="room-title"><canvas id="room-art" width="480" height="250" aria-hidden="true"></canvas><div class="room-card"><h2 id="room-title"></h2><div class="room-dialogue"><strong id="room-speaker"></strong><p id="room-description" aria-live="polite"></p></div><button id="market-jump" aria-controls="exchange" hidden>Stock market ↓</button><p id="bank-statement" hidden></p><p id="lease-statement" hidden></p><div id="room-actions"></div><section id="exchange" tabindex="-1" hidden aria-label="Stock market"></section><button id="leave">Back to street <kbd>Esc</kbd></button></div></section>
+</section><button id="street-action" hidden></button><dialog id="chat" aria-labelledby="chat-name"><header class="chat-header"><h2 id="chat-name"></h2><button id="chat-close">Done</button></header><div id="chat-friendship" hidden><span id="relationship"></span> <meter id="chat-friendship-meter" min="0" max="3" value="0"></meter> <span id="chat-friendship-value"></span></div><p id="resident-opener" hidden></p><div id="chat-log" role="log"></div><div id="chat-topics" aria-label="Conversation topics"></div><form id="chat-form"><input id="chat-input" aria-label="Message" maxlength="500" required placeholder="Say something…"><button id="chat-send">Send</button></form><p id="chat-status" role="status"></p><button id="chat-fallback" hidden>Use answer choices</button><button id="promise-accept" hidden>Promise to work at 8 AM</button></dialog><section id="interior" hidden aria-labelledby="room-title"><canvas id="room-art" width="480" height="250" aria-hidden="true"></canvas><div class="room-card"><h2 id="room-title"></h2><div class="room-dialogue"><strong id="room-speaker"></strong><p id="room-description" aria-live="polite"></p></div><button id="market-jump" aria-controls="exchange" hidden>Stock market ↓</button><p id="bank-statement" hidden></p><p id="lease-statement" hidden></p><div id="room-actions"></div><section id="exchange" tabindex="-1" hidden aria-label="Stock market"></section><footer class="room-footer"><button id="leave">Back to street <kbd>Esc</kbd></button></footer></div></section>
 <div class="hud hud-top">
   <div class="hud-panel hud-status"><strong id="clock"></strong><strong id="cash">$69</strong><span id="net-worth"></span></div>
   <nav class="hud-tools" aria-label="Game controls">
@@ -37,9 +38,7 @@
     <span class="tool" data-tooltip="Rumor notebook"><button id="rumor-open" class="icon-button" aria-label="Rumor notebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M5 5v14M9 7h6m-6 4h6"/></svg></button></span>
     <span class="tool" data-tooltip="Town activity"><button id="activity-open" class="icon-button" aria-label="Town activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button></span>
     <span class="tool" data-tooltip="Sleep outside · up to 3 health lost"><button id="street-sleep" class="icon-button" aria-label="Sleep outside"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h6l-6 7h6m3 0h5l-5 6h5"/></svg></button></span>
-    <span class="tool" data-tooltip="Sound settings"><button id="music" class="icon-button" aria-haspopup="dialog" aria-label="Sound settings">♫</button></span>
-    <span class="tool" data-tooltip="Dark mode"><button id="theme" class="icon-button" aria-pressed="true" aria-label="Dark mode"></button></span>
-    <span class="tool" data-tooltip="Enter fullscreen"><button id="fullscreen" class="icon-button" aria-label="Enter fullscreen"></button></span>
+    <span class="tool" data-tooltip="Settings"><button id="music" class="icon-button" aria-haspopup="dialog" aria-label="Settings">⚙</button></span>
     <span class="tool" data-tooltip="Pause"><button id="pause" class="icon-button" aria-label="Pause"></button></span>
   </nav>
 </div>
@@ -55,10 +54,10 @@
       <div id="street-log" role="log" aria-live="polite"></div>
       <form id="street-form">
         <input id="street-input" maxlength="240" aria-label="Street message" autocomplete="off" placeholder="Say something…">
-        <button id="street-send" type="submit">Send</button>
+        <button id="street-send" type="submit">Send</button><button id="street-callout" type="submit" hidden>Call out</button>
       </form>
     </section>
-  <section class="hud-panel hud-objective" aria-labelledby="shift">
+  <section class="hud-objective" aria-labelledby="shift">
     <h2 id="shift"></h2>
     <div class="objective"><p id="hint"></p><button id="objective-route" hidden>Walk there</button></div>
     <p id="story-beat" role="status"></p>
@@ -76,7 +75,13 @@
 </main>
 <dialog id="sound-settings" aria-labelledby="sound-title">
   <form method="dialog">
-    <header><h2 id="sound-title">Sound settings</h2><button>Done</button></header>
+    <header><h2 id="sound-title">Settings</h2><button>Done</button></header>
+    <nav class="settings-actions" aria-label="Game settings">
+      <button id="theme" type="button" aria-pressed="true">Theme</button>
+      <button id="fullscreen" type="button">Fullscreen</button>
+      <button type="button" class="mode-switch">Change mode</button>
+    </nav>
+    <p id="settings-status" role="status"></p>
     <label for="music-level">Music · Window Seat <output id="music-value"></output></label>
     <div><input id="music-level" type="range" min="0" max="100" value="15"><button type="button" id="music-mute">Mute</button></div>
     <label for="effects-level">Sound effects <output id="effects-value"></output></label>
@@ -89,46 +94,49 @@
 <dialog id="town-activity" aria-labelledby="town-activity-title">
   <h2 id="town-activity-title">Town activity</h2>
   <ul id="feed"></ul>
-  <form method="dialog"><button>Done</button></form>
+  <form method="dialog" class="menu-actions"><button>Done</button></form>
 </dialog>
 <dialog id="jail" aria-labelledby="jail-title">
   <h2 id="jail-title">Police Station · Jail</h2>
-  <div class="jail-bars" aria-hidden="true"></div>
+  <canvas id="jail-art" width="240" height="82" aria-hidden="true"></canvas>
   <p id="sentence"></p>
   <p id="sentence-time">Serve your sentence to continue.</p>
-  <button id="serve">Serve 6 hours</button>
+  <div class="jail-actions">
+    <button id="serve">Serve 6 hours</button>
+    <button id="bribe">Offer bribe</button>
+  </div>
 </dialog>
 <dialog id="bus" aria-labelledby="bus-title">
   <header><h2 id="bus-title">Route 63</h2><button id="bus-close">Cancel</button></header>
   <p id="bus-origin"></p>
-  <p>Choose a destination to pay the fare and arrive outside immediately.</p>
+  <p>Choose a stop. Fares are shown beside each destination.</p>
   <div id="bus-routes"></div>
 </dialog>
 <dialog id="schedule" aria-labelledby="schedule-title">
   <h2 id="schedule-title">Town schedule</h2>
   <p id="schedule-promise"></p>
   <ul id="schedule-hours"></ul>
-  <button id="schedule-close">Done</button>
+  <footer class="menu-actions"><button id="schedule-close">Done</button></footer>
 </dialog>
 <dialog id="local-interview" aria-labelledby="interview-title">
   <h2 id="interview-title">Interview with Jessica</h2>
   <p id="interview-question"></p>
   <div id="interview-answers"></div>
-  <button id="interview-close">Back</button>
+  <footer class="menu-actions"><button id="interview-close">Back</button></footer>
 </dialog>
 <dialog id="ending" aria-labelledby="ending-title">
   <h2 id="ending-title"></h2>
   <p id="ending-copy"></p>
-  <button id="play-again">Play again</button>
+  <footer class="menu-actions"><button id="play-again">Play again</button></footer>
 </dialog>
 <dialog id="closed-door" aria-labelledby="closed-door-title">
   <h2 id="closed-door-title"></h2>
   <p id="closed-door-hours"></p>
-  <div class="debug-actions">
+  <div class="menu-actions">
     <button hidden id="confirm-opening">Yes, skip ahead</button><button id="leave-closed-door">Back to street</button><button id="wait-opening">Wait until opening</button>
   </div>
 </dialog>
-<dialog id="disconnected"><h2>Connection closed</h2><p id="disconnect-message"></p><a href="/">Return to sign in</a></dialog>
+<dialog id="disconnected" aria-labelledby="disconnect-title"><h2 id="disconnect-title">Connection closed</h2><p id="disconnect-message"></p><div class="menu-actions"><a href="/">Return to mode picker</a></div></dialog>
 <dialog id="cutscene" aria-labelledby="cutscene-title">
   <h2 id="cutscene-title"></h2>
   <canvas id="cutscene-art" width="240" height="96" aria-hidden="true"></canvas>
@@ -150,7 +158,7 @@
   <ul id="backpack-food" class="backpack-list"></ul>
   <h3>Clothing</h3>
   <ul id="backpack-clothes" class="backpack-list"></ul>
-  <button id="close-backpack">Done</button>
+  <footer class="menu-actions"><button id="close-backpack">Done</button></footer>
 </dialog>
 <dialog id="alarm" aria-labelledby="alarm-title">
   <h2 id="alarm-title">Alarm clock</h2>
@@ -158,7 +166,7 @@
   <form id="alarm-form">
     <label for="alarm-time">Wake-up time</label>
     <input id="alarm-time" type="time" required>
-    <div class="debug-actions">
+    <div class="menu-actions">
       <button type="submit">Set alarm</button>
       <button type="button" id="alarm-off">Turn off</button>
       <button type="button" id="alarm-close">Cancel</button>
@@ -170,5 +178,5 @@
   <ul id="case-notes"></ul>
   <p id="case-next"></p>
   <button id="track-case"></button>
-</section><p id="rumor-empty">Ask residents about the fight at the Diner. Their accounts will appear here.</p><ol id="rumor-entries"></ol><form method="dialog"><button>Done</button></form></dialog>
+</section><p id="rumor-empty">Ask residents about the fight at the Diner. Their accounts will appear here.</p><ol id="rumor-entries"></ol><form method="dialog" class="menu-actions"><button>Done</button></form></dialog>
 <script src="game/town.js"></script><script src="game/draw.js"></script><script src="game/social.js"></script><script src="game/online.js"></script><script src="game/audio.js"></script><script src="game/play.js"></script></html>

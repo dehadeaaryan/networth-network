@@ -57,7 +57,7 @@ test('three clients share hits and clouds, admin edits only the selected live sa
     const noop=()=>{};
     const context={s,p,Town,account,WebSocket:Socket,location:{host},performance,room:null,arrivalStarted:null,
       setInterval,clearInterval,setTimeout,clearTimeout,window:{addEventListener:noop},document:{addEventListener:noop},
-      gameAudio:{play:noop},refresh:noop,jail:{open:false},showJail:noop};
+      Interiors:require('../game/interiors.js'),cellScene:{body:{x:240,y:272}},gameAudio:{play:noop},refresh:noop,jail:{open:false},showJail:noop};
     require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../game/online.js'),'utf8'),context);
     const messages=[];
     const live=context.connectTown(noop,noop,(from,text)=>messages.push({from,text}));
@@ -138,7 +138,15 @@ test('three clients share hits and clouds, admin edits only the selected live sa
   assert.equal(b.s.officer,null);
   assert.equal((await patch({policeStatus:2})).status,200);
   assert.equal(b.p.jailed,true);
+  a.context.room=Town.station;
+  const holding=b.context.Interiors.jail;
+  assert.equal((await request('/admin/players/'+c.id,{mode:'Online',revision:0,changes:{policeStatus:2}})).status,200);
+  await until(()=>b.live.guests(holding).some(peer=>peer.username==='carol'));
+  assert.equal(a.live.guests(Town.station).length,0);
+  c.context.cellScene.body.x=265;
+  await until(()=>b.live.guests(holding)[0]?.x===265);
   assert.equal((await patch({policeStatus:0,arrests:0})).status,200);
   assert.equal(b.p.jailed,false);
   assert.equal(b.p.arrests,0);
+  await until(()=>c.live.guests(holding).length===0);
 });

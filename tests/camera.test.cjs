@@ -100,6 +100,15 @@ test('knockdowns and recovery keep the sprite and street canvas stacks balanced 
   s.online=true;
   for(const a of [s.player,...s.people]){a.prevX=a.x;a.prevY=a.y;}
   s.visitors=[{...s.player,remote:true,username:'peer',reaction:{kind:'faint'}}];
+  const target={x:s.player.x+15,y:s.player.y};
+  for(const kind of ['Hug','Smooch','Push']){
+    Town.showGesture(s,s.player,kind,target);
+    s.tick+=9;
+    draw(s,100,.5,Town.ticksPerDay*16/24);
+  }
+  s.player.strike={...target,until:s.tick+4};
+  draw(s,100,.5,Town.ticksPerDay*16/24);
+  delete s.player.strike;
   for(const cause of ['punch','punch',null,'cloud',null]){
     s.visitorReaction=cause?{kind:'faint',cause}:null;
     draw(s,100,.5,Town.ticksPerDay*16/24);
@@ -121,4 +130,24 @@ test('punch flashes once on the victim and eases upright before control returns'
   motion.matches=true;
   assert.equal(view.punchFlash(hit,40),0);
   motion.matches=false;
+});
+
+test('street actions aim toward the target and settle without leaving a pose',()=>{
+  const s=Town.create(),p=s.player;
+  for(const d of [-1,1]){
+    const target={x:p.x+16*d,y:p.y-3};
+    for(const kind of ['Hug','Smooch','Push']){
+      Town.showGesture(s,p,kind,target);
+      const pose=view.streetPose(p,p.x,p.y,9,0);
+      assert.equal(pose.dir,d);
+      assert.equal(pose.hands.length,2);
+      assert.equal(!!pose.heart,kind!=='Push');
+      assert.equal(pose.kiss,kind==='Smooch');
+      assert.equal(view.streetPose(p,p.x,p.y,18,0),null);
+    }
+    p.strike={...target,until:7};
+    const hit=view.streetPose(p,p.x,p.y,3,0);
+    assert.ok(hit.spark&&hit.hands[0][1]*d>6);
+    delete p.strike;
+  }
 });

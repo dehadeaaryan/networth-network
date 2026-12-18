@@ -7,7 +7,9 @@ const interiors=new Map(T.entrances.map(({room})=>[room,Interiors.layout(room)])
 function attachLive(server,db,accounts,allowed){
   const wss=new WebSocketServer({noServer:true,maxPayload:65536});
   const players=new Map(),residentHits=new Map();
-  const residentCount=T.create().people.length;
+  interiors.set(Interiors.jail,Interiors.layout(Interiors.jail));
+  const sampleTown=T.create();
+  const residentIds=new Set([...sampleTown.people,...T.walkers(sampleTown)].map(a=>a.id));
   let skipped=accounts.skippedMs, skipping=false;
   const elapsed=()=>Math.max(0,Date.now()-accounts.epoch)+skipped;
   async function skipWhenEveryoneWaits(){
@@ -95,7 +97,7 @@ function attachLive(server,db,accounts,allowed){
         }else if(data.type==='residentHit'){
           const now=Date.now();
           if(!ws.actor?.strike||ws.effects?.officer?.escorting||now<ws.nextPunch||now<ws.reaction?.until||
-            !Number.isInteger(data.id)||data.id<0||data.id>=residentCount||
+            !residentIds.has(data.id)||
             !Number.isInteger(data.ticks)||data.ticks<20||data.ticks>60||
             data.x!==ws.actor.strike.x||data.y!==ws.actor.strike.y||!T.playerReach(ws.actor,data))return;
           ws.nextPunch=now+1000;

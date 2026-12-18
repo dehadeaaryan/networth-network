@@ -9,7 +9,7 @@ A browser sandbox about money and who hears things first. On the hosted site, si
 
 The online day lasts 40 real minutes. From 6 AM to 10 PM, one town hour takes two minutes. From 10 PM to 6 AM, it takes one minute. The town clock keeps running during menus, rest and pauses. Jobs still count toward work limits but their listed durations don't advance the town. Closed shops display their opening time.
 
-An online night’s sleep takes 60 seconds. During the day you can nap once for 20 seconds and gain up to 40 energy. The usual bed limits and street health cost apply. Only a full sleep resets the food energy allowance and fatigue. Offline hunger and wakefulness freeze. Renters regain one energy per five offline town minutes up to the room limit while their lease lasts. Leases and commitments still expire.
+If you’re already at or above your apartment’s recovery limit, you can still sleep between 10 PM and 6 AM. You wake at 6 AM or at an earlier Solo alarm without losing energy. Online, the shared clock advances to the earliest wake time when everyone is waiting. A normal Online recovery sleep takes 60 seconds. During the day you can nap once for 20 seconds and gain up to 40 energy. The usual bed limits and street health cost apply. Only a full sleep resets the food energy allowance and fatigue. Offline hunger and wakefulness freeze. Renters regain one energy per five offline town minutes up to the room limit while their lease lasts. Leases and commitments still expire.
 
 ## Controls
 
@@ -44,7 +44,7 @@ Use the Schedule to find services around town. The Temp Agency offers one two-ho
 
 ## Daily needs
 
-You start with 65% Food, enough to last from 8 AM until 11:36 PM. A full bar lasts 24 hours, including work and sleep. Fruit adds 20 percentage points, trail mix 25, sandwiches 50, soup and toast 60, and breakfast 100. The meter caps at 100%. Sports drinks only restore energy. At empty you lose 10 health, then another 10 every six hours. The run ends at zero health, 72 hours without food, or 96 hours awake.
+You start with 65% Food, enough for 31 hours and 12 minutes of game time. A full bar lasts 48 hours, including work and sleep. Fruit adds 20 percentage points, trail mix 25, sandwiches 50, soup and toast 60, and breakfast 100. The meter caps at 100%. Sports drinks only restore energy. At empty you lose 10 health, then another 10 every six hours. The run ends at zero health, 72 hours without food, or 96 hours awake.
 
 Below 30% Food, walking gradually slows to 60% speed at empty. The stronger exhaustion penalty overrides hunger. The backpack shows the remaining time and your current walking pace.
 
@@ -87,6 +87,8 @@ Open http://127.0.0.1:4317. Chat defaults to `google/gemini-3.1-flash-lite`. Set
 ## Inside buildings
 
 Use WASD or arrows to walk and E to interact. Tap the floor to walk or tap a labeled station to approach it and open its controls. The main counter includes all services. Press Esc to dismiss the panel, then Esc again to leave. In Online, you can see other players in the same building. Street actions stay outside.
+
+Arrest takes you to the holding cell, separate from the police lobby. Move with WASD, arrows or taps. Approach the bunk, bench, guard or gate and press E to inspect it. Online inmates can see one another. Use the sentence or bribe controls to leave.
 
 ## Online street controls
 

@@ -832,7 +832,8 @@ test('closed doors distinguish this morning from tomorrow and waiting is not sle
   assert.equal(T.waitForOpening(s,3),true);
   assert.deepEqual(T.clock(s),{day:2,hour:8,minute:0});
   assert.equal(T.awakeHours(s),10);
-  assert.equal(s.player.health,60);
+  assert.equal(T.foodPercent(s),15);
+  assert.equal(s.player.health,80);
   assert.equal(T.isOpen(s,3),true);
 });
 
@@ -914,13 +915,13 @@ test('one point left is survivable, and insufficient energy still refuses an act
 test('Food starts at 65%, falls during work and sleep, then charges hunger at empty',()=>{
   const s=dressedTown(),p=s.player;
   assert.equal(T.foodPercent(s),65);
-  assert.equal(T.foodMinutes(s),936);
+  assert.equal(T.foodMinutes(s),1872);
   T.finishDinerInterview(s,true);
   T.useRoom(s,9,4);
   T.useRoom(s,0,3);
-  assert.equal(T.foodMinutes(s),696);
+  assert.equal(T.foodMinutes(s),1632);
   T.sleep(s);
-  assert.equal(T.foodMinutes(s),216);
+  assert.equal(T.foodMinutes(s),1152);
   const before=p.health;
   s.time=p.foodReserve-1;
   assert.ok(T.foodPercent(s)>0);
@@ -940,13 +941,13 @@ test('food refills stack accurately, cap at full and ignore sports drinks',()=>{
     assert.equal(T.foodPercent(s),expected);
   }
   assert.equal(p.foodEnergy,30);
-  assert.equal(T.foodMinutes(s),1440);
+  assert.equal(T.foodMinutes(s),2880);
 });
 
 test('hunger slows both walking modes without stacking with exhaustion or boosted speed',()=>{
   for(const [food,speed] of [[65,1],[30,1],[15,.8],[0,.6]]){
     const s=T.create(),p=s.player;
-    p.foodReserve=T.ticksPerDay*food/100;
+    p.foodReserve=T.fullFoodTicks*food/100;
     assert.equal(T.walkingFactor(s),speed);
     const start=p.x;
     T.walk(s,{x:415,y:p.y},3);
@@ -1681,4 +1682,75 @@ test('street gestures respect friendship, reach, police reports and cooldowns',(
     a.x+=120;
     assert.equal(T.contact(s,a,kind),false);
   }
+});
+
+test('every routed car brakes, honks once and eases a player toward the shoulder',()=>{
+  for(const [i,vehicle] of T.traffic(T.create()).entries()){
+    if(!vehicle.route)continue;
+    const s=T.create(),car=T.traffic(s)[i],p=s.player;
+    const c=Math.cos(car.angle),d=Math.sin(car.angle),start=car.travel;
+    const x=car.x+42*c,y=car.y+42*d;
+    Object.assign(p,{x,y});
+    for(let tick=1;tick<=100;tick++){
+      const before={x:p.x,y:p.y};
+      const volume=T.stepTraffic(s);
+      if(tick===9)assert.ok(volume>.7);
+      else assert.equal(volume,0);
+      if(tick<14)assert.equal(car.travel,start);
+      assert.ok(Math.hypot(p.x-before.x,p.y-before.y)<2);
+    }
+    assert.ok((p.y-y)*c-(p.x-x)*d>9);
+    assert.ok(car.travel>start+70);
+  }
+});
+
+test('legacy saves keep their remaining food and last meal when drain is halved',()=>{
+  for(const online of [false,true]){
+    const s=T.create(),p=s.player;
+    delete p.foodCapacity;
+    p.foodReserve=.65*T.ticksPerDay;
+    s.time=T.ticksPerDay/2;
+    if(online)T.joinWorld(s,1440000,12,true);
+    else T.upgradeFood(s);
+    T.upgradeFood(s);
+    assert.equal(T.foodPercent(s),15);
+    assert.equal(T.hoursSinceFood(s),12);
+    assert.equal(T.foodMinutes(s),432);
+    s.time+=T.ticksPerDay/4;
+    assert.equal(T.foodPercent(s),2.5);
+  }
+});
+
+test('rested renters sleep until dawn or an earlier alarm without losing energy',()=>{
+  for(const [hour,alarm,wake] of [[22,null,6],[1,null,6],[23,240,4],[2,480,6]]){
+    const s=T.create(),p=s.player;
+    s.time=(hour+16)%24*T.ticksPerDay/24;
+    Object.assign(p,{energy:99,lease:{room:0,until:T.ticksPerMonth},alarm});
+    assert.match(T.useRoom(s,5,T.leaseActions.sleep),/You slept/);
+    assert.equal(T.clock(s).hour,wake);
+    assert.equal(p.energy,99);
+  }
+});
+
+test('sidewalk walkers resist walking through, take a shove and return without snapping',()=>{
+  const s=T.create(),p=s.player,a=T.walkers(s)[0];
+  T.traffic(s);
+  Object.assign(p,{x:a.x-14,y:a.y});
+  const start=a.x;
+  T.walk(s,{x:a.x+25,y:a.y},4);
+  assert.ok(a.x>start&&a.x-p.x>=13.99);
+  assert.equal(T.passerby(s),a);
+  assert.ok(T.contact(s,a,'Push',()=>1));
+  const displaced=a.x;
+  assert.ok(displaced>start+5);
+  T.stepTraffic(s);
+  assert.equal(a.x,displaced);
+  s.tick+=31;
+  T.stepTraffic(s);
+  assert.ok(Math.abs(a.x-displaced)<=.751);
+  Object.assign(p,{x:a.x-14,y:a.y});
+  assert.ok(T.punch(s,a,()=>0));
+  const down=a.x;
+  T.stepTraffic(s);
+  assert.equal(a.x,down);
 });

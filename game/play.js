@@ -89,6 +89,7 @@ if(account)void loadSolo();
 el('continue-solo').onclick=()=>{
   if(!soloSave||started||live)return;
   s=soloSave;
+  Town.upgradeFood(s);
   p=s.player;
   actors=[...s.people,p];
   for(const actor of actors){actor.prevX=actor.x;actor.prevY=actor.y;}
@@ -365,6 +366,8 @@ function renderActions(){
       room===0&&index>=6?mealLabel({...Town.dinerMeals[index-6],energy:Town.foodGain(s,Town.dinerMeals[index-6])}):
       room===3&&index===1?jobLabel('Unload delivery',{...delivery,energy:Town.workEnergy(s,3,1,delivery.energy)}):
       room===12&&index===1?jobLabel('Start booked assignment',{...temp,energy:Town.workEnergy(s,12,1,temp.energy)}):
+      room===5&&index===Town.leaseActions.sleep&&Town.sleepUntilMorning(s,Town.roomsForRent[p.lease?.room])?
+        (!s.online&&Number.isInteger(p.alarm)?'Sleep until 6 AM or earlier alarm':'Sleep until 6 AM'):
       s.online&&room===5&&index===Town.leaseActions.sleep?(Town.night(s)?'Sleep · 60 seconds':'Nap · 20 seconds / up to +40 energy'):
       room===5&&index===Town.leaseActions.shower?'Take a shower · '+(p.lease?'Included':Town.showerPrice(s)?'$'+Town.showerPrice(s):'Emergency shower, free')+' / '+Town.balance.shower.minutes+' min':
       room===11&&index===0&&Town.hygiene(s).clothes===2&&p.cash<laundry.price?'Emergency wash · Free / 40 min':
@@ -742,6 +745,7 @@ function checkProximity(){
   for(const id of ['push','hug','smooch','surprise'])el(id).disabled=paused||!!s.visitorReaction||s.tick<p.readyAt;
   const peer=room===null?Town.nearbyPlayer(s):null;
   const a=!peer&&room===null&&!s.officer?.escorting&&!p.emote&&!p.jailed&&!p.ending?Town.listener(s):null;
+  const passer=!peer&&!a&&room===null&&!p.emote&&!p.jailed&&!p.ending&&!s.officer?.escorting&&Town.passerby(s);
   const waiting=Town.attend(s,a,!!(a&&chatPending&&a===inlinePartner));
   const line=Town.speaking(s);
   if(line&&line!==lastStreetLine){
@@ -753,12 +757,12 @@ function checkProximity(){
     calloutKey=null;
   }
   nearbyResident=a;
-  el('street-actions').hidden=!a&&!peer;
+  el('street-actions').hidden=!a&&!peer&&!passer;
   el('punch').disabled=paused||!!s.visitorReaction||s.tick<p.readyAt||p.energy<Town.punchCost;
-  if(peer){
+  if(peer||passer){
     calloutKey=null;
-    el('listener').textContent=peer.username;
-    el('rapport').textContent='Online';
+    el('listener').textContent=peer?.username||'Passerby';
+    el('rapport').textContent=peer?'Online':'Sidewalk';
     el('talk').hidden=el('beg').hidden=true;
   }
   const sendLabel=s.online?'Send to all':'Send';
@@ -794,7 +798,7 @@ el('fart').onclick=fart;
 for(const kind of ['Push','Hug','Smooch','Surprise']){
   el(kind.toLowerCase()).onclick=()=>{
     if(paused||room!==null)return;
-    const target=Town.nearbyPlayer(s)||nearbyResident;
+    const target=Town.nearbyPlayer(s)||nearbyResident||Town.passerby(s);
     const action=kind==='Surprise'?(Math.random()<.5?'Hug':'Smooch'):kind;
     if(!Town.contact(s,target,action))return;
     keys.clear();
@@ -804,7 +808,7 @@ for(const kind of ['Push','Hug','Smooch','Surprise']){
     canvas.focus();
   };
 }
-el('punch').onclick=()=>throwPunch(Town.nearbyPlayer(s)||nearbyResident);
+el('punch').onclick=()=>throwPunch(Town.nearbyPlayer(s)||nearbyResident||Town.passerby(s));
 function throwPunch(target){
   if(paused||room!==null||!target||s.visitorReaction)return;
   if(Town.punch(s,target)){
@@ -820,6 +824,24 @@ function throwPunch(target){
   canvas.focus();
 }
 const jail=el('jail');
+let cellScene=null,cellAcc=0;
+function cellAction(box){
+  const ready=!el('serve').disabled;
+  el('cell-hint').textContent=[
+    ready?'Guard · You can serve your sentence or leave if time is up.':'Guard · Wait for release or offer a bribe.',
+    'Bunk · Scratched into the frame is a tiny Route 63 sign.',
+    'Bench · Someone left a folded newspaper under the seat.',
+    ready?'Gate · Use the release controls below.':'Gate locked · Your sentence is still running.'
+  ][box.i];
+}
+function drawCell(now,dt){
+  cellAcc+=dt;
+  let dx=0,dy=0;
+  for(const key of keys){dx+=directions[key][0];dy+=directions[key][1];}
+  while(cellAcc>=50){cellScene.move(dx,dy,3);cellAcc-=50;}
+  cellScene.draw(reduceInteriorMotion?0:now,p,live?.guests(Interiors.jail)||[],cellAcc/50,Town.night(s));
+}
+jail.addEventListener('close',()=>{keys.clear();cellScene=null;});
 jail.addEventListener('cancel',event=>event.preventDefault());
 function showJail(){
   if(jail.open)return;
@@ -832,14 +854,18 @@ function showJail(){
   el('interior').hidden=true;
   el('street-actions').hidden=true;
   calloutKey=null;
-  el('sentence').textContent='Arrested for fighting. Arrests on record: '+p.arrests+'.';
+  el('sentence').textContent='Arrests on record · '+(p.arrests||0);
   el('serve').disabled=s.online&&s.time<p.releaseAt;
   el('serve').textContent=s.online&&s.time<p.releaseAt?'Release in '+Math.ceil((p.releaseAt-s.time)*1440/Town.ticksPerDay)+' minutes':'Serve 6 hours';
   el('sentence-time').textContent=s.online&&s.time<p.releaseAt?'You can leave when the remaining sentence is complete.':'Six hours pass in game time. Hunger and deadlines continue.';
   refresh();
   updateBribe();
-  drawJail(el('jail-art'));
+  cellAcc=0;
+  cellScene=Interiors.create(el('jail-art'),Interiors.jail,cellAction);
+  el('cell-hint').textContent='Walk with WASD, arrows or tap the floor.';
   jail.showModal();
+  el('jail-art').focus({preventScroll:true});
+  drawCell(performance.now(),0);
 }
 function updateBribe(){
   const price=Town.bribePrice(s),button=el('bribe');
@@ -988,7 +1014,7 @@ function paintInterior(now){
   const label=interiorScene.near()?.label;
   const text=label?label+' · E':'Walk to '+interiorScene.boxes[0].label.toLowerCase();
   if(el('room-use').textContent!==text)el('room-use').textContent=text;
-  interiorScene.draw(reduceInteriorMotion?0:now,p,live?.guests?.(room)||[],Math.min(1,acc/50));
+  interiorScene.draw(reduceInteriorMotion?0:now,p,live?.guests?.(room)||[],Math.min(1,acc/50),Town.night(s));
 }
 let lastDoor = null;
 let guidedRoom=null;
@@ -1280,6 +1306,12 @@ window.addEventListener('keydown',e=>{
     else if(!document.querySelector('dialog[open]'))openDebug();
     return;
   }
+  if(jail.open&&cellScene){
+    const key=e.key.length===1?e.key.toLowerCase():e.key;
+    if(Object.hasOwn(directions,key)){e.preventDefault();keys.add(key);}
+    if(key==='e'&&cellScene.near())cellAction(cellScene.near());
+    return;
+  }
   if(wheel.open){
     if(e.key==='Enter'||e.key===' '){
       e.preventDefault();
@@ -1317,7 +1349,7 @@ window.addEventListener('keydown',e=>{
   }
   if(room===null&&!paused&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!e.target?.matches?.('input,textarea,select,[contenteditable]')){
     e.preventDefault();
-    throwPunch(Town.nearbyPlayer(s)||Town.listener(s));
+    throwPunch(Town.nearbyPlayer(s)||Town.listener(s)||Town.passerby(s));
     return;
   }
   if(e.key.toLowerCase()==='v'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
@@ -1711,7 +1743,7 @@ function buildEditor(active='Player'){
   heading('Needs');
   stat('health','Health');stat('energy','Energy');
   field('food','Fullness (%)',Math.round(Town.foodPercent(s)),v=>{
-    p.lastMeal=s.time;p.hasEaten=v>0;p.foodReserve=v*Town.ticksPerDay/100;
+    p.lastMeal=s.time;p.hasEaten=v>0;p.foodReserve=v*Town.fullFoodTicks/100;
   });
   field('rested','Clear sleep debt','no',()=>p.awakeTicks=0,yesNo);
   field('clean','Shower & wash clothes','no',()=>{
@@ -2242,6 +2274,8 @@ function frame(now){
     const progress=arrivalMotion.matches?1:Math.min(1,Math.max(0,1-elapsed/cameraDuration));
     draw(s,now,1,s.time,progress);
     if(elapsed>=cameraDuration+400)restartRun();
+  }else if(jail.open&&cellScene){
+    drawCell(now,dt);
   }else if(fightStarted!==null){
     const elapsed=(now-fightStarted)/1000;
     if(elapsed>=8||arrivalMotion.matches)finishArrival();
@@ -2273,7 +2307,7 @@ function frame(now){
     }
     if(activityScene){
       const scene=activityScene;
-      const progress=s.rest?Math.max(0,1-(s.rest.end-s.elapsed)/(s.rest.nap?20000:60000)):Math.max(0,Math.min(1,(now-scene.start)/scene.duration));
+      const progress=s.rest?Math.max(0,1-(s.rest.end-s.elapsed)/s.rest.duration):Math.max(0,Math.min(1,(now-scene.start)/scene.duration));
       if(s.rest)el('cutscene-title').textContent=(s.rest.nap?'Napping':'Sleeping')+' · '+Math.ceil((s.rest.end-s.elapsed)/1000)+'s';
       const time=s.online?s.time:scene.previousTime+(s.time-scene.previousTime)*progress;
       if(room===null)draw(s,paintTime,acc/50,time);
@@ -2330,3 +2364,21 @@ for(const button of document.querySelectorAll('.mode-switch'))button.onclick=asy
   el('settings-status').textContent='Could not save Solo progress. Try changing mode again.';
   if(!soundSettings.open)soundSettings.showModal();
 };
+
+
+// Keep hints outside the scrollable toolbar and inside the viewport.
+function positionToolHint(tool){
+  const box=tool.getBoundingClientRect();
+  const width=Math.min(288,document.documentElement.clientWidth-16);
+  const center=Math.max(8+width/2,Math.min(document.documentElement.clientWidth-8-width/2,box.left+box.width/2));
+  tool.style.setProperty('--hint-center',center+'px');
+  tool.style.setProperty('--hint-top',box.bottom+7+'px');
+}
+for(const tool of document.querySelectorAll('.hud-tools .tool')){
+  for(const event of ['pointerenter','focusin'])tool.addEventListener(event,()=>positionToolHint(tool));
+}
+function updateToolHint(){
+  for(const tool of document.querySelectorAll('.hud-tools .tool:is(:hover,:focus-within)'))positionToolHint(tool);
+}
+window.addEventListener('resize',updateToolHint);
+document.querySelector('.hud-tools').addEventListener('scroll',updateToolHint);

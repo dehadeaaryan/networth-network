@@ -250,3 +250,19 @@ test('HTTP access requires an operator grant and a live session',async t=>{
   assert.equal((await request('/api/logout','POST',cookie)).statusCode,200);
   assert.equal((await request('/game/play.js','GET',cookie)).statusCode,401);
 });
+
+test('a rested Online renter waits until 6 AM on the shared clock',()=>{
+  const s=T.create(),p=s.player;
+  T.joinWorld(s,2400000+1680000,17);
+  p.energy=100;
+  p.lease={room:0,until:T.ticksPerMonth};
+  assert.equal(T.canSleep(s),false);
+  T.useRoom(s,5,T.leaseActions.sleep);
+  assert.equal(s.rest.duration,480000);
+  T.syncWorld(s,s.rest.end-1);
+  assert.ok(s.rest);
+  T.syncWorld(s,s.rest.end);
+  assert.equal(T.clock(s).hour,6);
+  assert.ok(!s.rest);
+  assert.equal(p.energy,100);
+});

@@ -38,8 +38,8 @@ function connectTown(join,disconnected,onMessage){
         }
         waitUntil=hi;
       }
-      const body=room!==null&&!p.jailed&&!p.ending&&!s.rest&&interiorScene?.body;
-      const indoor=body?{room,x:body.x,y:body.y,outfit:Town.outfitId(p),bottom:Town.bottomId(p)}:null;
+      const body=!p.ending&&!s.rest&&(p.jailed?cellScene?.body:room!==null&&interiorScene?.body);
+      const indoor=body?{room:p.jailed?Interiors.jail:room,x:body.x,y:body.y,outfit:Town.outfitId(p),bottom:Town.bottomId(p)}:null;
       send({type:'hide',waitUntil,indoor,...visibleEffects});
     }
     else {
@@ -82,7 +82,7 @@ function connectTown(join,disconnected,onMessage){
     }else if(data.type==='contact'&&room===null){
       const other={x:data.tx,y:data.ty};
       if(data.from===username)Town.showGesture(s,p,data.kind,other);
-      else contacts.set(data.from,{kind:data.kind,dir:Math.sign(data.tx-data.x)||1,end:s.tick+18});
+      else contacts.set(data.from,{kind:data.kind,dir:Math.sign(data.tx-data.x)||1,dx:data.tx-data.x,dy:data.ty-data.y,end:s.tick+18});
       if(data.target===username){
         if(data.kind==='Push')Town.shove(s,p,data);
         onMessage(data.from,({Push:'Pushed you.',Hug:'Gave you a hug.',Smooch:'Gave you a smooch.'})[data.kind]);
@@ -97,11 +97,11 @@ function connectTown(join,disconnected,onMessage){
       offset=data.elapsed-now;
     }else if(data.type==='sync'){
       offset=data.elapsed-(data.sent+now)/2;
-    }else if(data.type==='indoor'&&joined&&room===data.room){
+    }else if(data.type==='indoor'&&joined&&(p.jailed?Interiors.jail:room)===data.room){
       s.visitors=visitors=[];
       s.visitorEffects=[];s.residentHits=[];s.visitorReaction=null;
       indoorGuests=data.actors.filter(a=>a.username!==username).map(a=>{
-        const previous=indoorGuests.find(v=>v.username===a.username&&v.room===room);
+        const previous=indoorGuests.find(v=>v.username===a.username&&v.room===data.room);
         return {...a,...interpolation(a,previous,now)};
       });
     }else if(data.type==='street'&&joined){

@@ -313,6 +313,48 @@ const Town = (() => {
     const x=bounds.left+i*20;
     return [x,avenue(x)];
   }))];
+  // Connect sections of the painted roads. Trim each approaching lane before
+  // the intersection so the quadratic turn finishes on the departing lane.
+  function drive(legs,closed=true){
+    function sample(road,d){
+      const p=position(road,Math.min(d,road.length-.001),.001);
+      return [p.x,p.y];
+    }
+    function nearest(road,[x,y]){
+      let best=Infinity,at=0;
+      for(let d=0;d<=road.length;d+=3){
+        const [px,py]=sample(road,d),dist=Math.hypot(px-x,py-y);
+        if(dist<best){best=dist;at=d;}
+      }
+      return at;
+    }
+    const path=[];
+    for(let i=0;i<legs.length;i++){
+      const [index,start,end]=legs[i],road=sidewalks[index];
+      const a=nearest(road,start),b=nearest(road,end),sign=Math.sign(b-a);
+      const first=a+(closed||i?27*sign:0),last=b-(closed||i<legs.length-1?27*sign:0);
+      const n=Math.max(1,Math.round(Math.abs(last-first)/24));
+      for(let j=0;j<=n;j++)path.push(sample(road,first+(last-first)*j/n));
+      if(closed||i<legs.length-1)path.push(end);
+    }
+    if(closed){
+      const [x,y]=path[0],[u,v]=path.at(-1),mid=[(x+u)/2,(y+v)/2];
+      path.unshift(mid);path.push(mid);
+    }
+    return makeRoute(path);
+  }
+  const west=[-353,avenue(-353)],east=[801,avenue(801)],center=[-49,avenue(-49)];
+  const nw=[-80,-288],ne=[591,-296],cross=[548,-27],junction=[-76,-50],bend=[784,-76];
+  const sw=[-129,486],south=[535,454],se=[752,440],bottom=[520,744],fork=[1090,510];
+  const drives=[
+    drive([[0,west,east],[1,east,west]]),
+    drive([[0,nw,ne],[4,ne,cross],[3,cross,junction],[2,junction,nw]]),
+    drive([[0,west,nw],[2,nw,center],[9,center,west]]),
+    drive([[8,south,bottom],[7,bottom,sw],[1,sw,south]]),
+    drive([[1,south,se],[5,se,fork],[7,fork,bottom],[8,bottom,south]]),
+    drive([[4,cross,ne],[0,ne,bend],[3,bend,cross]]),
+    drive([[6,[-614,566],[-300,435]],[1,[-300,435],se],[5,se,[1136,-460]]],false)
+  ];
   function position(route,travel,offset){
     const {length,points}=route;
     const turn=Math.PI*offset,half=length+turn;
@@ -346,13 +388,15 @@ const Town = (() => {
   function advanceRoute(actor,speed,people){
     actor.prevX=actor.x;
     actor.prevY=actor.y;
-    const travel=(actor.travel+speed)%(2*(actor.route.length+Math.PI*actor.offset));
+    const limit=people?actor.route.length:2*(actor.route.length+Math.PI*actor.offset);
+    const travel=(actor.travel+speed)%limit;
     const next=position(actor.route,travel,actor.offset);
     if(people){
       actor.blocked=people.some(person=>routeContact(person,next)&&
         Math.hypot(next.x-person.x,next.y-person.y)<Math.hypot(actor.x-person.x,actor.y-person.y));
       if(actor.blocked)return;
     }
+    if(people&&travel<actor.travel){actor.prevX=next.x;actor.prevY=next.y;}
     Object.assign(actor,next,{travel});
   }
   function routeContact(a,car){
@@ -365,7 +409,9 @@ const Town = (() => {
     if(!trafficByTown.has(s)){
       const cars=[[-211,1,'#c35239'],[872,-1,'#e1b05b'],[1260,1,'#467e85'],[164,-1,'#e9dfbc']]
         .map(([x,direction,color])=>({x,prevX:x,direction,color,waiting:0}));
-      roadRoutes.forEach((route,i)=>cars.push(spawn(route,i,10,.3+i*.052)));
+      [0,0,1,2,3,4,5,6,6].forEach((index,i)=>{
+        cars.push(spawn(drives[index],i,10,[.09,.59,.38,.67,.32,.44,.49,.12,.76][i]));
+      });
       trafficByTown.set(s,cars);
     }
     return trafficByTown.get(s);
@@ -383,6 +429,7 @@ const Town = (() => {
   const speech=new WeakMap();
   const events={
     roadNap:'You saw the player sleeping in the road',
+    Push:'The player pushed you',Hug:'The player hugged you',Smooch:'The player gave you a kiss',
     bump:'The player bumped into you',hit:'The player punched you',witness:'You saw the player punch someone',
     love:'The player farted and you felt smitten',faint:'You fainted from the player’s fart',
     flee:'You ran from the player’s fart',growl:'You heard the player’s stomach growl',
@@ -550,7 +597,12 @@ const Town = (() => {
       for(const b of placed)separate(a,b,cars,s.player);
       placed.push(a);
     }
-    for(const walker of walkers(s))advanceRoute(walker,.75);
+    for(const walker of walkers(s)){
+      if(joinDance(s,walker)){
+        walker.prevX=walker.x;
+        walker.prevY=walker.y;
+      }else advanceRoute(walker,.75);
+    }
     let horn=0;
     for(const car of cars){
       if(car.route){
@@ -875,6 +927,25 @@ const Town = (() => {
     p.emote={name,start:s.tick,end:s.tick+(name==='Dance'?100:48),seen:[]};
     return true;
   }
+  // Refresh one tick at a time so remote dancers can leave or cancel mid-song.
+  function joinDance(s,a,resident=false){
+    if(!s.online)return false;
+    const visible=dancer=>dancer.emote?.name==='Dance'&&dancer.emote.end>s.tick&&
+      !dancer.reaction&&!dancer.officer?.escorting&&distance(a,dancer)<=100&&clearPath(a,dancer);
+    const leader=!s.visitorReaction&&!s.officer?.escorting&&visible(s.player)
+      ?s.player:s.visitors?.find(visible);
+    if(!leader||(resident&&!streetResidents(s).includes(a))){
+      if(a.emote?.groupDance)delete a.emote;
+      return false;
+    }
+    a.seated=false;
+    a.emote={name:'Dance',start:leader.emote.start,end:s.tick+1,groupDance:true};
+    if(leader===s.player&&resident&&!leader.emote.seen.includes(a.id)){
+      leader.emote.seen.push(a.id);
+      encounter(s,a,'Dance',leader.emote.seen.length===1?'Nice moves!':null);
+    }
+    return true;
+  }
   // Each pair gives a warm response and a more reserved one.
   const responses={
     Wave:  [['Wave','waved back'],['Shrug','looked around to see who you were waving at']],
@@ -940,13 +1011,53 @@ const Town = (() => {
     startPursuit(s,a.name);
     return true;
   }
-  function startPursuit(s,name){
+  const gestures=new WeakMap();
+  function gesture(a,tick){
+    const action=gestures.get(a);
+    return action?.end>tick?action:null;
+  }
+  function showGesture(s,a,kind,other){
+    gestures.set(a,{kind,end:s.tick+18,dir:Math.sign(other.x-a.x)||1});
+  }
+  function shove(s,a,from){
+    const angle=Math.atan2(a.y-from.y,a.x-from.x);
+    a.seated=false;a.target=a===s.player?null:a.target;
+    if(a===s.player)a.route=[];
+    else{delete a.path;a.pauseUntil=s.tick+14;}
+    for(let i=0;i<12;i++){
+      const next=walkPoint({x:a.x+2*Math.cos(angle),y:a.y+2*Math.sin(angle)});
+      if(!clearPath(a,next)||traffic(s).some(car=>carContact(next,car))||
+        pedestrians(s).some(b=>b!==a&&b!==from&&bodyDistance(next,b)<13&&bodyDistance(next,b)<bodyDistance(a,b)))break;
+      a.x=next.x;a.y=next.y;
+    }
+  }
+  function contact(s,a,kind,random=Math.random){
+    const p=s.player;
+    if(!['Push','Hug','Smooch'].includes(kind)||!a||p.ending||p.jailed||s.officer?.escorting||
+      s.visitorReaction||s.tick<p.readyAt||s.tick<a.wakeAt||
+      !(a.remote?nearbyPlayer(s)===a:inReach(s,a)))return false;
+    Object.assign(p,{readyAt:s.tick+30,seated:false,target:null,route:[],walking:false});
+    delete p.emote;
+    if(a.remote)return true;
+    showGesture(s,p,kind,a);
+    const friend=friendship(s,a)>=2;
+    const report=!friend&&random()<(kind==='Push'?.8:kind==='Smooch'?.6:.3);
+    delete a.emote;
+    if(kind==='Push')shove(s,a,p);
+    else if(friend)showGesture(s,a,kind,p);
+    else a.pauseUntil=s.tick+18;
+    encounter(s,a,kind);
+    say(s,a,report?'I’m calling the police!':kind==='Push'?'Hey!':friend?'Good to see you!':'Give me some space.');
+    if(report)startPursuit(s,a.name,a.name+' called the police.');
+    return true;
+  }
+  function startPursuit(s,name,message){
     if(!s.officer){
       const {x,y}=places[station].door;
       s.officer={x,y,prevX:x,prevY:y,color:'#345387',route:[]};
     }
     s.officer.until??=(s.realMs??s.tick*50)+60000;
-    note(s,'You hit '+name+'. Police are coming.');
+    note(s,message||'You hit '+name+'. Police are coming.');
   }
   function capture(s){
     const officer=s.officer,p=s.player;
@@ -1171,6 +1282,7 @@ const Town = (() => {
       if(a.shiftEnd>s.time)continue;
       schedule(s,a);
       const wait=attention.get(s);
+      if(joinDance(s,a,true))continue;
       if(a.pauseUntil>s.tick)continue;
       if(a.emote?.end<=s.tick)delete a.emote;
       if(!a.emote&&p.emote)respondToEmote(s,a);
@@ -2311,7 +2423,8 @@ const Town = (() => {
     health:[1,100],energy:[1,100],cash:[0,cashLimit,.01],checking:[0,1000000,.01],
     savings:[0,1000000,.01],fundShares:[0,1000000],strength:[0,1000000],
     intelligence:[0,1000000],charisma:[0,1000000],fitness:[0,1000000],
-    shifts:[0,1000],speedMultiplier:[.5,8,.5]
+    shifts:[0,1000],speedMultiplier:[.5,8,.5],arrests:[0,1000000],policeStatus:[0,2],
+    rank:[0,4],tempCompleted:[0,1000]
   };
   function validEdit(changes){
     return changes&&typeof changes==='object'&&!Array.isArray(changes)&&Object.keys(changes).length>0&&
@@ -2321,6 +2434,37 @@ const Town = (() => {
         return value>=min&&value<=max&&Math.abs(value/step-Math.round(value/step))<1e-6;
       });
   }
-  return {nearbyPlayer,playerReach,inCloud,flee,remoteStats,validEdit,sideRoads,walkers,setScenery,stepOutdoorSleep,say,listener,attend,busy,fed,fartCost,fartWait,fartCooldown,fartRadius,roster,activities,validPlan,events,recent,speaking,create,traffic,stepTraffic,avenue,carHalfWidth,fart,bellyRub,fartCloud,fartDuration,expireChase,worldTime,joinWorld,syncWorld,night,emotes,emote,station,punchCost,inReach,punch,bribe,bribePrice,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
+  function editStats(s){
+    const p=s.player;
+    return Object.fromEntries(Object.keys(remoteStats).map(key=>[key,key==='policeStatus'?
+      (p.jailed?2:s.officer?1:0):Number.isFinite(p[key])?p[key]:0]));
+  }
+  function applyEdit(s,changes,now=0){
+    if(!validEdit(changes)||!s?.player||s.player.ending)return false;
+    const {policeStatus,...stats}=changes,p=s.player;
+    Object.assign(p,stats);
+    if(['checking','savings','fundShares'].some(key=>key in stats))p.accountOpen=true;
+    if('rank' in stats){
+      p.retryAt=0;
+      if(p.rank===1)p.dinerHired=true;
+      if(p.rank<4)p.victory=false;
+    }
+    if(policeStatus!==undefined){
+      s.officer=null;s.returning=[];
+      p.jailed=false;delete p.releaseAt;
+      const {x,y}=places[station].door;
+      if(policeStatus===1)s.officer={x,y,prevX:x,prevY:y,color:'#345387',route:[],until:now+60000};
+      if(policeStatus===2){
+        Object.assign(p,{x,y,prevX:x,prevY:y,jailed:true,walking:false,target:null,route:[],seated:false});
+        p.arrests??=0;
+        s.trackedRoom=null;
+        delete p.emote;
+        delete s.rest;
+        if(s.online)p.releaseAt=s.time+360*ticksPerMinute;
+      }
+    }
+    return true;
+  }
+  return {gesture,showGesture,shove,contact,startPursuit,editStats,applyEdit,nearbyPlayer,playerReach,inCloud,flee,remoteStats,validEdit,sideRoads,walkers,setScenery,stepOutdoorSleep,say,listener,attend,busy,fed,fartCost,fartWait,fartCooldown,fartRadius,roster,activities,validPlan,events,recent,speaking,create,traffic,stepTraffic,avenue,carHalfWidth,fart,bellyRub,fartCloud,fartDuration,expireChase,worldTime,joinWorld,syncWorld,night,emotes,emote,station,punchCost,inReach,punch,bribe,bribePrice,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
 })();
 if(typeof module!=='undefined')module.exports=Town;

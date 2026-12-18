@@ -78,3 +78,47 @@ test('repeated Online samples stop the stride at the end of interpolation',()=>{
   assert.equal(view.actorMoving(first,0),false);
   assert.equal(view.actorMoving({...next,prevX:10,prevY:15},1),true);
 });
+
+test('knockdowns and recovery keep the sprite and street canvas stacks balanced at night',()=>{
+  const contexts=[];
+  function canvas(){
+    const stack=[];
+    const ctx=new Proxy({
+      globalAlpha:1,stack,createRadialGradient(){return {addColorStop(){}};},
+      save(){stack.push(this.globalAlpha);},
+      restore(){assert.ok(stack.length,'unexpected canvas restore');this.globalAlpha=stack.pop();},
+      measureText(){return {width:30};},
+      getTransform(){return {a:1,d:1,e:0,f:0};}
+    },{get:(obj,key)=>obj[key]??(()=>{})});
+    contexts.push(ctx);
+    return {width:760,height:400,getContext:()=>ctx};
+  }
+  const sandbox=vm.createContext({Town,performance,matchMedia:()=>motion,document:{createElement:canvas}});
+  vm.runInContext(fs.readFileSync(require.resolve('../game/draw.js'),'utf8'),sandbox);
+  const screen=canvas(),draw=sandbox.renderer(screen);
+  const s=Town.create();
+  s.online=true;
+  for(const a of [s.player,...s.people]){a.prevX=a.x;a.prevY=a.y;}
+  s.visitors=[{...s.player,remote:true,username:'peer',reaction:{kind:'faint'}}];
+  for(const cause of ['punch','punch',null,'cloud',null]){
+    s.visitorReaction=cause?{kind:'faint',cause}:null;
+    draw(s,100,.5,Town.ticksPerDay*16/24);
+    assert.equal(screen.getContext().globalAlpha,1);
+    for(const ctx of contexts)assert.equal(ctx.stack.length,0);
+  }
+});
+
+test('punch flashes once on the victim and eases upright before control returns',()=>{
+  motion.matches=false;
+  const hit={cause:'punch',startedAt:0,endsAt:1500,flashAt:40};
+  assert.equal(view.punchFlash(hit,40),.85);
+  assert.equal(view.punchFlash(hit,220),0);
+  assert.equal(view.punchFlash({...hit,cause:'cloud'},40),0);
+  assert.equal(view.punchFlash(null,40),0);
+  assert.equal(view.punchFall(hit,500),1);
+  assert.equal(view.punchFall(hit,1260),.5);
+  assert.equal(view.punchFall(hit,1500),0);
+  motion.matches=true;
+  assert.equal(view.punchFlash(hit,40),0);
+  motion.matches=false;
+});

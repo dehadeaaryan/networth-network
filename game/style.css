@@ -1160,3 +1160,47 @@ main {
 #debug-target select {padding:6px;max-width:200px}
 #debug-target a {color:inherit}
 #debug-tabs:empty {display:none}
+
+/* Leave the floor visible until a station is selected. */
+#interior {
+  width:100%;height:100%;padding:var(--map-top) 10px calc(var(--hud-bottom) + 64px);
+  background:radial-gradient(ellipse,#574037,#211e22 80%);
+  overflow:hidden;align-items:center;justify-content:center;flex-direction:column;gap:8px;
+}
+#interior::after {display:none}
+#interior .room-map {position:relative;width:min(100%,calc((100cqh - 212px) * 1.5),1050px);aspect-ratio:3/2;flex:none;box-shadow:0 8px 38px #120a1188}
+.stage #room-art {pointer-events:auto;cursor:crosshair;touch-action:none;object-fit:fill;outline:none}
+.room-bar {display:flex;align-items:center;gap:10px;width:min(100%,850px);color:#fff0d8}
+.room-bar h2 {font-size:clamp(14px,3cqw,21px);margin-right:auto}
+.room-bar button {padding:8px 12px;font-size:.86rem;background:#443632;color:#fff2dc;border:1px solid #ffffff40}
+#room-use {background:#ffd596;color:#37241b;font-weight:750}
+#interior .room-card {
+  position:absolute;right:3%;top:50%;transform:translateY(-50%);width:min(94%,396px);
+  max-height:calc(100% - 152px);padding:0 16px 16px;
+  background:#fff8e9;color:#342b27;border:1px solid #e7d5b8;border-radius:16px;
+  box-shadow:0 12px 46px #20141070;overscroll-behavior:contain;
+  --ink:#342b27;--paper:#fff8e9;--muted:#685c51;--glass-control:#f0e6d4;
+}
+#interior .room-card header {position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;padding:12px 0;background:#fff8e9;z-index:2}
+#station-name {font-size:1.15rem}
+#room-close {background:#352e29;color:#fff6df;padding:7px 14px}
+#interior .room-dialogue {margin:0 0 12px;padding:0 0 12px;border-bottom:1px solid #dbcdb8;background:none;border-radius:0;font-size:.9rem;line-height:1.45}
+#interior #room-description {color:#61534a}
+#interior .action-group-buttons {display:grid;grid-template-columns:1fr;gap:6px}
+#interior #room-actions .action-group-buttons button {background:#fffdf6;color:#342b27;border:1px solid #dccbb0;box-shadow:none;font-size:.91rem;min-height:48px}
+#interior #room-actions .action-group-buttons button:is(:hover,:focus-visible){border-color:#b55524;background:#ffebcd;outline-offset:0}
+#interior #room-actions .action-details {color:#746252;font-size:.79rem;font-weight:500}
+#interior #room-actions .action-group h3 {color:#825033;font-size:.83rem;margin:6px 0}
+@media(max-height:520px){
+  #interior {padding-block:44px 8px}
+  #interior .room-map {width:min(100%,calc((100cqh - 112px) * 1.5))}
+  #interior .room-card {max-height:calc(100% - 88px)}
+}
+@media(max-width:560px){
+  .room-bar {gap:5px;flex-wrap:wrap}
+  .room-bar button {padding:8px;font-size:.78rem}
+  #interior .room-card {max-height:68%}
+}
+
+#interior #room-actions {grid-template-columns:minmax(0,1fr)}
+#reports button {font-size:.84rem;background:#ffcf92;color:#2c211e;padding:6px 10px}

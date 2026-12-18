@@ -84,15 +84,21 @@ Set `DATABASE_URL` to use an external database instead. Hosted and production ru
 
 Open http://127.0.0.1:4317. Chat defaults to `google/gemini-3.1-flash-lite`. Set `OPENROUTER_CHAT_MODEL` to use a different OpenRouter chat model. For AI replies, the server sends your message and recent history with that resident to OpenRouter. Locally answered exchanges can be included in that history. At the first diner shift and the ledger discovery, the narrator separately sends the milestone and a few numeric player stats to choose a playable event. If that request fails or you are offline, the game selects an event locally.
 
+## Inside buildings
+
+Use WASD or arrows to walk and E to interact. Tap the floor to walk or tap a labeled station to approach it and open its controls. The main counter includes all services. Press Esc to dismiss the panel, then Esc again to leave. In Online, you can see other players in the same building. Street actions stay outside.
+
 ## Online street controls
 
 Press Space to type, then Enter or **Send to all** to message everyone connected. Use **Talk** beside a resident for a private conversation. Press F beside another player or resident to punch them. A hit costs four energy and starts a police chase. Press G after eating to release a cloud. Nearby players can faint, flee or show heart eyes. The server shares reactions and resident knockdowns. Each client still simulates resident schedules and traffic locally.
+
+Choose **Push**, **Hug** or **Smooch** near a resident or player. **Surprise** randomly chooses between a hug and a smooch. Residents below friendship level 2 may call the police. An Online player has 15 seconds to report the person who interacted with them.
 
 ## Admin dashboard
 
 Set the runtime secrets `AU` (admin username) and `AP` (a unique, randomly generated password) in Coolify and redeploy. Open `/admin` on the game domain. Leaving either variable unset disables the dashboard. Admin sessions expire after one hour or a server restart.
 
-Search by username, choose Online or Solo, and expand the full save to inspect the stored JSON. Refresh to fetch the latest database snapshot. Saves are supplied by game clients. The dashboard is read-only and excludes password hashes and session records.
+Search by username, choose Online or Solo, and expand the full save to inspect the stored JSON. Refresh to fetch the latest database snapshot. Saves are supplied by game clients. The dashboard excludes password hashes and session records. Select a player and an existing save to edit stats, finances, work, arrest count or police status. Save changes updates only the edited fields. Setting police status to Clear ends pursuit or releases a jailed player without changing their arrest count. An active Solo game must reload after an edit so an older autosave cannot overwrite the change.
 
 To edit a connected player's stats, sign in at `/admin` in the same browser, join Online and press F12. Choose the player under **Editing**, adjust fields and apply. Players appear after their first Online save. Reopen the editor to refresh the list. Only changed fields are sent. The editor confirms success after the player's client saves to the database.
 

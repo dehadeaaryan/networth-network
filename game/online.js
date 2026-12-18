@@ -4,8 +4,8 @@
 function connectTown(join,disconnected,onMessage){
   const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/live');
   let offset=0,seed,username,joined=false,lastSave=-Infinity;
-  let visitors=[],effects=new Map(),leaving=false;
-  const callouts=new Map();
+  let indoorGuests=[],visitors=[],effects=new Map(),leaving=false;
+  const callouts=new Map(),reports=new Map(),contacts=new Map();
   const elapsed=()=>performance.now()+offset;
   function send(message){
     if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify(message));
@@ -38,7 +38,9 @@ function connectTown(join,disconnected,onMessage){
         }
         waitUntil=hi;
       }
-      send({type:'hide',waitUntil,...visibleEffects});
+      const body=room!==null&&!p.jailed&&!p.ending&&!s.rest&&interiorScene?.body;
+      const indoor=body?{room,x:body.x,y:body.y,outfit:Town.outfitId(p),bottom:Town.bottomId(p)}:null;
+      send({type:'hide',waitUntil,indoor,...visibleEffects});
     }
     else {
       send({...visibleEffects,strike:p.strike?.until>s.tick?p.strike:null,rubbing:!!Town.bellyRub(s),type:'move',x:p.x,y:p.y,outfit:Town.outfitId(p),bottom:Town.bottomId(p),seated:p.seated,emote:p.emote?.name});
@@ -60,12 +62,31 @@ function connectTown(join,disconnected,onMessage){
       sync();
       join(data.save);
     }else if(data.type==='adminEdit'&&joined&&!leaving&&s.online&&!p.ending&&Town.validEdit(data.changes)){
-      Object.assign(p,data.changes);
-      if(['checking','savings','fundShares'].some(key=>key in data.changes))p.accountOpen=true;
+      Town.applyEdit(s,data.changes,s.realMs??performance.now());
       save(false,data.editId);
+      if(data.changes.policeStatus!==undefined){
+        if(p.jailed)showJail();
+        else if(jail.open)jail.close();
+      }
       refresh();
     }else if(data.type==='saved'){
       if(leaving)location.reload();
+    }else if(data.type==='reportable'){
+      reports.set(data.from,now+15000);
+    }else if(data.type==='reportSent'){
+      onMessage('Police','Report received for '+data.target+'.');
+    }else if(data.type==='reported'&&!p.jailed&&!p.ending){
+      Town.startPursuit(s,null,'A player called the police.');
+      onMessage('Police','You were reported. Police are coming.');
+      save();
+    }else if(data.type==='contact'&&room===null){
+      const other={x:data.tx,y:data.ty};
+      if(data.from===username)Town.showGesture(s,p,data.kind,other);
+      else contacts.set(data.from,{kind:data.kind,dir:Math.sign(data.tx-data.x)||1,end:s.tick+18});
+      if(data.target===username){
+        if(data.kind==='Push')Town.shove(s,p,data);
+        onMessage(data.from,({Push:'Pushed you.',Hug:'Gave you a hug.',Smooch:'Gave you a smooch.'})[data.kind]);
+      }
     }else if(data.type==='callout'&&joined){
       if(data.username!==username)callouts.set(data.username,{text:data.text,until:now+4000});
       // Only show our own line after the server accepts the message.
@@ -76,15 +97,36 @@ function connectTown(join,disconnected,onMessage){
       offset=data.elapsed-now;
     }else if(data.type==='sync'){
       offset=data.elapsed-(data.sent+now)/2;
+    }else if(data.type==='indoor'&&joined&&room===data.room){
+      s.visitors=visitors=[];
+      s.visitorEffects=[];s.residentHits=[];s.visitorReaction=null;
+      indoorGuests=data.actors.filter(a=>a.username!==username).map(a=>{
+        const previous=indoorGuests.find(v=>v.username===a.username&&v.room===room);
+        return {...a,...interpolation(a,previous,now)};
+      });
     }else if(data.type==='street'&&joined){
+      indoorGuests=[];
+      for(const [name,action] of contacts)if(action.end<=s.tick)contacts.delete(name);
       for(const [name,line] of callouts)if(line.until<=now)callouts.delete(name);
+      // Use the server's elapsed duration, never the device's wall clock.
+      for(const actor of data.actors){
+        const hit=actor.reaction;
+        if(hit?.cause==='punch'&&Number.isFinite(hit.start)){
+          hit.startedAt=now-(data.wall-hit.start);
+          hit.endsAt=now+(hit.until-data.wall);
+        }
+      }
       const reaction=data.actors.find(a=>a.username===username)?.reaction;
       if(reaction&&reaction.until!==s.visitorReaction?.until){
+        if(reaction.cause==='punch')reaction.flashAt=now;
         delete p.emote;
         Object.assign(p,{target:null,route:[],seated:false,walking:false});
         const hit=reaction.cause==='punch';
         gameAudio.play(hit?'hit':'toot');
         onMessage(reaction.from,hit?'Punched you!':'Caught you in a fart cloud!');
+      }
+      if(reaction?.cause==='punch'&&reaction.until===s.visitorReaction?.until){
+        reaction.flashAt=s.visitorReaction.flashAt;
       }
       s.visitorReaction=reaction;
       s.residentHits=(data.residentHits||[]).filter(hit=>hit.from!==username).map(hit=>({
@@ -112,7 +154,7 @@ function connectTown(join,disconnected,onMessage){
         const transition=interpolation(a,old,now);
         const emote=a.emote?(old?.emote?.name===a.emote?old.emote:{name:a.emote,start:s.tick,end:Infinity}):null;
         const strike=a.strike?{...a.strike,until:old?.strike?.until??s.tick+7}:null;
-        return {...a,...transition,officer:effects.get(a.username)?.officer,strike,callout:callouts.get(a.username),remote:true,emote};
+        return {...a,...transition,gesture:contacts.get(a.username),officer:effects.get(a.username)?.officer,strike,callout:callouts.get(a.username),remote:true,emote};
       });
       s.visitors=visitors;
     }
@@ -129,11 +171,17 @@ function connectTown(join,disconnected,onMessage){
     if(document.hidden)save();else sync();
   });
   window.addEventListener('pagehide',()=>{save();socket.close();});
-  return {save,elapsed,publish,
+  return {save,elapsed,publish,guests:id=>indoorGuests.filter(a=>a.room===id),
     residentHit(a){
       publish();
       send({type:'residentHit',id:a.id,x:a.x,y:a.y,ticks:a.wakeAt-s.tick});
     },
+    contact(target,kind){publish();send({type:'contact',target,kind});},
+    reportable(){
+      for(const [name,until] of reports)if(until<=performance.now())reports.delete(name);
+      return [...reports.keys()];
+    },
+    report(target){if(reports.delete(target))send({type:'report',target});},
     punch(target){publish();send({type:'punch',target});},leave(){leaving=true;save(true);},say(text){send({type:'callout',text});},get seed(){return seed;}};
 }
 

@@ -18,7 +18,7 @@ if(publicOrigin&&(publicOrigin.protocol!=='https:'||publicOrigin.origin!==config
 }
 const bindHost=process.env.HOST||'127.0.0.1';
 if(bindHost!=='127.0.0.1'&&!publicOrigin)throw new Error('Set PUBLIC_ORIGIN before listening outside loopback.');
-const files=new Map([['/','index.html'],...['style.css','login.js','online.js','music.js','audio.js','play.js','draw.js','town.js','social.js'].map(f=>['/game/'+f,'game/'+f])]);
+const files=new Map([['/','index.html'],...['style.css','login.js','online.js','interiors.js','music.js','audio.js','play.js','draw.js','town.js','social.js'].map(f=>['/game/'+f,'game/'+f])]);
 files.set('/game/fonts/figtree-latin-wght-normal.woff2','game/fonts/figtree-latin-wght-normal.woff2');
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 async function createServer(db){
@@ -61,8 +61,8 @@ async function createServer(db){
       }
       if(req.url==='/api/solo'&&player){
         if(req.method==='GET'){
-          const {rows}=await db.query('SELECT solo_progress FROM players WHERE id=$1',[player.id]);
-          return json(res,200,{save:rows[0]?.solo_progress??null});
+          const {rows}=await db.query('SELECT solo_progress,solo_revision FROM players WHERE id=$1',[player.id]);
+          return json(res,200,{save:rows[0]?.solo_progress??null,revision:rows[0]?.solo_revision??0});
         }
         if(req.method!=='POST')return json(res,405,{});
         if(!allowed(req)||req.headers['content-type']!=='application/json')return json(res,403,{});
@@ -79,10 +79,12 @@ async function createServer(db){
           !Array.isArray(state.people)||state.people.length!==residents.length||
           !state.people.every((a,id)=>a?.id===id&&Number.isFinite(a.x)&&Number.isFinite(a.y)&&town.places[a.target]))
           return json(res,400,{});
-        const result=await db.query(`UPDATE players SET solo_progress=$1 WHERE id=$2 AND approved
+        const revision=Number(req.headers['x-solo-revision']||0);
+        if(!Number.isSafeInteger(revision)||revision<0)return json(res,400,{});
+        const result=await db.query(`UPDATE players SET solo_progress=$1 WHERE id=$2 AND approved AND solo_revision=$4
           AND EXISTS (SELECT 1 FROM sessions WHERE player_id=$2 AND token_hash=$3 AND expires>now())`,
-          [JSON.stringify(state),player.id,auth.token(req)]);
-        return json(res,result.rowCount?200:401,{});
+          [JSON.stringify(state),player.id,auth.token(req),revision]);
+        return json(res,result.rowCount?200:409,{});
       }
       if(req.method==='GET' && req.url==='/api/status')return json(res,200,{chat:Boolean(key)});
       if(req.method==='GET' && files.has(req.url)){

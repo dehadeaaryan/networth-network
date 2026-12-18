@@ -45,6 +45,14 @@ function drawEmoteIcon(ctx,name,x,y){
     for(let i=0;i<row.length;i++)if(row[i]==='1')ctx.fillRect(x+i,y+j,1,1);
   });
 }
+function punchFall(hit,now){
+  if(stillView.matches||!Number.isFinite(hit.endsAt))return 1;
+  return smoothStep((now-hit.startedAt)/160)*smoothStep((hit.endsAt-now)/480);
+}
+function punchFlash(hit,now){
+  if(stillView.matches||hit?.cause!=='punch'||!Number.isFinite(hit.flashAt))return 0;
+  return .85*(1-smoothStep((now-hit.flashAt)/180));
+}
 function actorMoving(actor,fraction){
   // Repeated network frames retain the last segment even after it ends.
   if(Number.isFinite(actor.received)&&fraction>=1)return false;
@@ -472,47 +480,22 @@ function renderer(canvas,minimap){
   function drawCar(car,night,tick){
     const {direction:d,color,blocked}=car;
     c.save();c.translate(Math.round(car.x),car.y);
-    if(car.route){
-      // A centered overhead sprite keeps the wheels inside the lane on bends.
-      c.rotate(car.angle);
-      oval(1,1,31,10,'#17272850');
-      rect(-29,-9,58,18,'#233038');
-      rect(-28,-8,56,16,color);
-      rect(-19,-7,32,14,'#263f4e');
-      rect(-16,-6,26,12,'#91bcc4');
-      rect(-12,-7,17,14,color);
-      rect(-11,-6,15,2,'#ffffff55');
-      for(const y of [-7,4]){
-        rect(-29,y,3,3,blocked?'#ff503c':'#942f2c');
-        rect(26,y,3,3,'#fff2ad');
-        if(night>.2)polygon([[29,y],[68,y-6],[68,y+8],[29,y+3]],'#fff6be40');
-      }
-      c.restore();
-      return;
-    }
-    c.scale(d,1);
+    const slope=(avenue(car.x+16)-avenue(car.x-16))/32;
+    c.rotate(car.route?car.angle:Math.atan(slope)+(d<0?Math.PI:0));
     const ink='#233038';
-    oval(1,3,Town.carHalfWidth+1,6,'#17273250');
-    // Wheel centers sit at road level. The roof rises behind the footprint.
-    rect(-29,-12,58,13,ink);rect(-30,-9,60,9,ink);
-    rect(-23,-17,39,9,ink);rect(-19,-21,30,5,ink);
-    rect(-16,-23,24,2,ink);rect(-15,-22,23,3,color);
-    rect(-21,-16,36,7,color);rect(-18,-19,29,4,color);
-    rect(-17,-19,12,8,'#365161');rect(-3,-19,13,8,'#365161');
-    rect(-19,-16,3,5,'#365161');rect(10,-16,3,5,'#365161');
-    rect(-16,-18,10,2,'#93bbc4');rect(-2,-18,10,2,'#93bbc4');
-    rect(8,-16,2,5,'#638795');rect(11,-14,4,3,ink);
-    rect(-28,-11,54,5,color);rect(-29,-8,58,6,color);
-    rect(-26,-11,52,1,'#ffffff91');rect(-28,-4,56,2,'#44200c40');
-    rect(-3,-10,1,8,'#24333666');rect(-10,-9,4,1,ink);rect(1,-9,4,1,ink);
-    rect(-29,-9,4,4,blocked?'#ff5237':'#973e36');
-    rect(24,-9,5,4,'#fff2b7');rect(26,-4,4,2,'#c6d1ca');
-    for(const dx of [-18,18]){
-      rect(dx-6,-4,12,7,ink);rect(dx-4,-6,8,11,ink);
-      rect(dx-3,-3,6,6,'#99a7a8');rect(dx-1,-2,3,3,'#44535d');
-      rect(dx-6,-6,12,1,'#ffffff66');
+    oval(1,2,31,11,'#17272850');
+    for(const wheel of [-19,17])rect(wheel-4,-11,9,22,ink);
+    rect(-29,-9,58,18,ink);rect(-27,-10,54,20,ink);
+    rect(-28,-8,56,16,color);rect(-26,-9,52,18,color);
+    rect(-20,-8,34,16,'#284758');rect(-17,-7,28,14,'#7eacbb');
+    rect(8,-6,3,12,'#c0dad9');rect(-13,-7,18,14,ink);
+    rect(-12,-6,16,12,color);rect(-12,-6,16,2,'#ffffff66');
+    rect(16,-6,9,1,'#ffffff55');rect(-24,7,48,1,'#331c2444');
+    for(const y of [-7,4]){
+      rect(-29,y,3,3,blocked?'#ff503c':'#942f2c');
+      rect(26,y,3,3,'#fff2ad');
+      if(night>.2)polygon([[29,y],[68,y-6],[68,y+8],[29,y+3]],'#fff6be40');
     }
-    if(night>.25)light(32,-6,21,.6*night);
     if(car.beepUntil>tick){
       for(const dy of [-1,0,1])for(let j=0;j<4;j++)rect(31+j*2,-10+dy*(4+j),2,2,'#ffce44');
     }
@@ -961,7 +944,8 @@ function renderer(canvas,minimap){
       }
       if(reaction==='faint'){
         c.save();
-        const fall=knockedDown&&Number.isFinite(a.hitAt)&&!stillView.matches?smoothStep((s.tick+alpha-a.hitAt)/4):1;
+        const fall=onlineReaction?.cause==='punch'?punchFall(onlineReaction,performance.now()):
+          knockedDown&&Number.isFinite(a.hitAt)&&!stillView.matches?smoothStep((s.tick+alpha-a.hitAt)/4):1;
         c.translate(x-12*fall,y-5*fall);
         c.rotate(fall*Math.PI/2);
         c.translate(-x,-y);
@@ -1059,6 +1043,23 @@ function renderer(canvas,minimap){
         rect(x-6,y-28,13,5,'#213a5c');rect(x-1,y-27,3,3,'#efc668');
         rect(x+2,y-14,2,3,'#efc668');label('POLICE',x,y-32,7,ink);
       }
+      const gesture=a.gesture||Town.gesture(a,s.tick);
+      if(gesture?.end>s.tick&&!reaction){
+        const d=gesture.dir,reach=stillView.matches?1:Math.sin((gesture.end-s.tick)*Math.PI/18);
+        const hug=gesture.kind==='Hug';
+        if(gesture.kind==='Smooch'){
+          drawEmoteIcon(c,'Heart',x-4+d*Math.round(6+reach*9),y-29);
+        }else{
+          for(const side of [-1,1]){
+            const length=Math.round((hug?16:12)*reach);
+            for(let n=0;n<=length;n++){
+              const h=side*(hug?Math.sin(n/5)*5:2);
+              rect(x+d*(4+n)-2,y-15+Math.round(h),4,3,n>length-3?skin:cloth);
+            }
+          }
+          if(hug)drawEmoteIcon(c,'Heart',x-4,y-41);
+        }
+      }
       if(a.strike?.until>s.tick&&!stillView.matches){
         const dx=a.strike.x-x,dy=a.strike.y-y;
         const f=Math.sin((a.strike.until-s.tick)*Math.PI/8);
@@ -1068,6 +1069,8 @@ function renderer(canvas,minimap){
       }
       if(flinch)label('!',x+9,y-25,10,'#cb3925');
       c.restore();
+      // Undo the fall on the canvas that saved it, before switching back.
+      if(reaction==='faint')c.restore();
       if(a===s.player){
         c=streetContext;
         if(carried){
@@ -1079,7 +1082,6 @@ function renderer(canvas,minimap){
         outlinePlayer(x,y);
         if(carried)c.restore();
       }
-      if(reaction==='faint')c.restore();
       if(carried&&a.remote)c.restore();
       if(carried){
         // Paint the officer's raised sleeves and fingers in front of the passenger.
@@ -1175,6 +1177,14 @@ function renderer(canvas,minimap){
     }
     c.restore();
     if(district&&!s.player.ending)drawFatigue(canvas,c,time,fatigueStrength(s.player.energy));
+    const flash=punchFlash(s.visitorReaction,performance.now());
+    if(flash>0){
+      c.save();
+      c.resetTransform();
+      c.globalAlpha=flash;
+      rect(0,0,canvas.width,canvas.height,'#fff');
+      c.restore();
+    }
   };
   render.onRoad=({x,y})=>{
     if(!roadPath)return Math.abs(y-avenue(x))<=20;
@@ -1369,47 +1379,6 @@ const interiorHosts={
   13:{name:'Chani, the tailor',color:'#8d5776',skin:'#c88c67'},
   12:{name:'Sevro, the dispatcher',color:'#626b4d',skin:'#d39c78'}
 };
-function createInteriorScene(canvas,room){
-  const backdrop=document.createElement('canvas');
-  backdrop.width=canvas.width;
-  backdrop.height=canvas.height;
-  drawInterior(backdrop,room);
-  const ctx=canvas.getContext('2d',{alpha:false});
-  const host=interiorHosts[room];
-  let lastFrame=-1;
-  let lastTalking=false;
-  let lastStrength=0;
-  return (time,talking,energy)=>{
-    const strength=fatigueStrength(energy);
-    const frame=Math.floor(time/85);
-    if(!strength&&!lastStrength&&frame===lastFrame&&talking===lastTalking)return;
-    lastStrength=strength;
-    lastFrame=frame;
-    lastTalking=talking;
-    const x=196+Math.round(Math.sin(time/850)*3);
-    const y=147+Math.round(Math.sin(time/410));
-    const gesture=talking?Math.round(Math.sin(time/105)*5):0;
-    function block(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h);}
-    ctx.drawImage(backdrop,0,0);
-    ctx.fillStyle='#291b2366';ctx.beginPath();ctx.ellipse(x+6,y+29,24,5,0,0,Math.PI*2);ctx.fill();
-    block(x-11,y+8,8,22,'#34353e');block(x+4,y+8,8,22,'#34353e');
-    block(x-15,y-17,30,31,host.color);
-    block(x-15,y-17,4,31,'#fff8cc44');block(x+8,y-17,7,31,'#241b2544');
-    block(x-10,y-11,9,5,'#f6e8ce');
-    block(x-20,y-13,6,22,host.skin);block(x+15,y-13-gesture,6,21,host.skin);
-    block(x-10,y-40,21,24,host.skin);
-    block(x-12,y-43,24,8,'#3c2e30');
-    block(x-6,y-31,3,3,'#302627');block(x+4,y-31,3,3,'#302627');
-    block(x-3,y-23,7,talking&&frame%2?4:1,'#593738');
-    if(talking){
-      block(x+17,y-57,34,16,'#fff3da');
-      block(x+18,y-41,4,4,'#fff3da');
-      for(let i=0;i<3;i++)block(x+24+i*8,y-50,3,3,frame%3===i?'#ae561e':'#705b48');
-    }
-    drawFatigue(canvas,ctx,time,strength);
-  };
-}
-
 function drawActivity(canvas,kind,progress,outfit){
   const shirt=Town.outfits[outfit].style||'#e8ac87';
   const ctx=canvas.getContext('2d');

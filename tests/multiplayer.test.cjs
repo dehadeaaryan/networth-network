@@ -57,11 +57,11 @@ test('three clients share hits and clouds, admin edits only the selected live sa
     const noop=()=>{};
     const context={s,p,Town,account,WebSocket:Socket,location:{host},performance,room:null,arrivalStarted:null,
       setInterval,clearInterval,setTimeout,clearTimeout,window:{addEventListener:noop},document:{addEventListener:noop},
-      gameAudio:{play:noop},refresh:noop};
+      gameAudio:{play:noop},refresh:noop,jail:{open:false},showJail:noop};
     require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../game/online.js'),'utf8'),context);
     const messages=[];
     const live=context.connectTown(noop,noop,(from,text)=>messages.push({from,text}));
-    return {id,s,p,live,messages};
+    return {id,s,p,live,messages,context};
   }
   const a=await client('alice',377),b=await client('bobby',393),c=await client('carol',650);
   await until(()=>a.s.visitors?.length===2);
@@ -87,6 +87,11 @@ test('three clients share hits and clouds, admin edits only the selected live sa
   assert.ok(Town.punch(a.s,peer));
   a.live.punch(peer.username);
   await until(()=>b.s.visitorReaction?.cause==='punch'&&c.s.visitors.some(v=>v.reaction?.cause==='punch'));
+  const flash=b.s.visitorReaction.flashAt;
+  assert.ok(Number.isFinite(flash));
+  await delay(100);
+  assert.equal(b.s.visitorReaction.flashAt,flash);
+  assert.equal(c.s.visitors.find(v=>v.username==='bobby').reaction.flashAt,undefined);
   assert.ok(a.s.officer);
   assert.ok(!c.s.visitorReaction);
   const npc=c.s.people[0];
@@ -105,4 +110,35 @@ test('three clients share hits and clouds, admin edits only the selected live sa
   await until(()=>!a.s.visitorReaction&&!b.s.visitorReaction);
   await delay(200);
   assert.ok(!a.s.visitorReaction);
+  for(const client of [a,b,c]){
+    client.context.room=client===c?1:0;
+    client.context.interiorScene={body:{x:240,y:272}};
+    client.live.publish();
+  }
+  await until(()=>a.live.guests(0).length===1&&b.live.guests(0).length===1);
+  assert.equal(a.live.guests(0)[0].username,'bobby');
+  assert.equal(c.live.guests(1).length,0);
+  b.context.interiorScene.body.x=262;
+  await until(()=>a.live.guests(0)[0]?.x===262);
+  assert.equal(b.p.x,393);
+  b.context.room=null;
+  await until(()=>!a.live.guests(0).length);
+  c.context.room=null;
+  c.p.x=409;
+  await until(()=>b.s.visitors.some(v=>v.username==='carol'));
+  b.live.contact('carol','Push');
+  await until(()=>c.p.x>409&&c.live.reportable().includes('bobby'));
+  assert.ok(!b.s.officer);
+  c.live.report('bobby');
+  await until(()=>b.s.officer);
+  assert.ok(!c.live.reportable().includes('bobby'));
+  const patch=changes=>request('/admin/players/'+b.id,{mode:'Online',revision:0,changes});
+  assert.equal((await patch({arrests:5,policeStatus:0})).status,200);
+  assert.equal(b.p.arrests,5);
+  assert.equal(b.s.officer,null);
+  assert.equal((await patch({policeStatus:2})).status,200);
+  assert.equal(b.p.jailed,true);
+  assert.equal((await patch({policeStatus:0,arrests:0})).status,200);
+  assert.equal(b.p.jailed,false);
+  assert.equal(b.p.arrests,0);
 });

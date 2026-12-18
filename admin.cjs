@@ -1,6 +1,7 @@
 'use strict';
 const {randomBytes, timingSafeEqual, createHash}=require('node:crypto');
 const {readFile}=require('node:fs/promises');
+const Town=require('./game/town.js');
 const digest=value=>createHash('sha256').update(value).digest();
 
 module.exports=function adminRoutes(db,secure,allowed,json,getLive){
@@ -26,7 +27,8 @@ module.exports=function adminRoutes(db,secure,allowed,json,getLive){
         setCookie('',0);
         return json(res,200,{});
       }
-      if(url==='/admin/debug'){
+      const target=url.match(/^\/admin\/players\/(\d{1,10})$/);
+      if(url==='/admin/debug'||target){
         if(!sessions.has(token))return json(res,401,{});
         const chunks=[];
         let size=0;
@@ -35,10 +37,34 @@ module.exports=function adminRoutes(db,secure,allowed,json,getLive){
           chunks.push(chunk);
         }
         const input=JSON.parse(Buffer.concat(chunks).toString());
-        if(!Number.isSafeInteger(input?.id)||!require('./game/town.js').validEdit(input.changes))
-          return json(res,400,{});
-        const saved=await getLive().edit(input.id,input.changes);
-        return json(res,saved?200:409,{saved});
+        const id=target?Number(target[1]):input?.id;
+        if(!Number.isSafeInteger(id)||id<1||id>2147483647||!Town.validEdit(input?.changes))return json(res,400,{});
+        const live=getLive?.();
+        if(!target){
+          const saved=await live.edit(id,input.changes);
+          return json(res,saved?200:409,{saved});
+        }
+        if(!['Solo','Online'].includes(input.mode)||!Number.isInteger(input.revision))return json(res,400,{});
+        const online=input.mode==='Online';
+        const field=online?'progress':'solo_progress',rev=online?'online_revision':'solo_revision';
+        const {rows:[row]}=await db.query('SELECT progress,solo_progress,online_revision,solo_revision FROM players WHERE id=$1',[id]);
+        if(!row?.[field])return json(res,404,{});
+        if(row[rev]!==input.revision)return json(res,409,{});
+        if(online&&live?.connected(id)){
+          const saved=await live.edit(id,input.changes);
+          return json(res,saved?200:409,{saved});
+        }
+        const raw=row[field],before=JSON.stringify(raw),state=online?raw.state:raw;
+        if(!Town.applyEdit(state,input.changes))return json(res,409,{});
+        if(online&&input.changes.policeStatus!==undefined){
+          const now=live?.elapsed()??0;
+          raw.chaseUntil=now+(state.officer?60000:0);
+          if(state.player.jailed)state.player.releaseAt=Town.worldTime(now)+Town.ticksPerDay/4;
+        }
+        // Compare the complete snapshot so a concurrent autosave wins over a stale read.
+        const result=await db.query('UPDATE players SET '+field+'=$1, '+rev+'='+rev+'+1 WHERE id=$2 AND '+rev+'=$3 AND '+field+'=$4::jsonb',
+          [JSON.stringify(raw),id,input.revision,before]);
+        return json(res,result.rowCount?200:409,{saved:!!result.rowCount});
       }
       if(url!=='/admin/login')return json(res,404,{});
       const chunks=[];
@@ -72,7 +98,10 @@ module.exports=function adminRoutes(db,secure,allowed,json,getLive){
     }
     const id=url.match(/^\/admin\/players\/(\d{1,10})$/);
     if(!id)return json(res,404,{});
-    const {rows}=await db.query('SELECT progress,solo_progress FROM players WHERE id=$1',[id[1]]);
-    return json(res,rows.length?200:404,rows[0]||{});
+    const {rows}=await db.query('SELECT progress,solo_progress,online_revision,solo_revision FROM players WHERE id=$1',[id[1]]);
+    if(!rows.length)return json(res,404,{});
+    const live=getLive?.();
+    return json(res,200,{...rows[0],limits:Town.remoteStats,connected:live?.connected(Number(id[1]))||false,
+      elapsed:live?.elapsed()||0});
   };
 };

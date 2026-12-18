@@ -18,6 +18,8 @@ async function accounts(db,secure){
     last_login timestamptz DEFAULT now(), progress jsonb)`);
   // Legacy rows require an explicit operator grant.
   await db.query('ALTER TABLE players ADD COLUMN IF NOT EXISTS solo_progress jsonb');
+  await db.query('ALTER TABLE players ADD COLUMN IF NOT EXISTS solo_revision integer NOT NULL DEFAULT 0');
+  await db.query('ALTER TABLE players ADD COLUMN IF NOT EXISTS online_revision integer NOT NULL DEFAULT 0');
   await db.query('ALTER TABLE players ADD COLUMN IF NOT EXISTS approved boolean NOT NULL DEFAULT false');
   await db.query(`CREATE TABLE IF NOT EXISTS sessions (
     token_hash text PRIMARY KEY, player_id integer REFERENCES players(id) ON DELETE CASCADE,

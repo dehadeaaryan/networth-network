@@ -1,6 +1,8 @@
 'use strict';
 const {WebSocketServer}=require('ws');
 const T=require('./game/town.js');
+const Interiors=require('./game/interiors.js');
+const interiors=new Map(T.entrances.map(({room})=>[room,Interiors.layout(room)]));
 
 function attachLive(server,db,accounts,allowed){
   const wss=new WebSocketServer({noServer:true,maxPayload:65536});
@@ -39,6 +41,13 @@ function attachLive(server,db,accounts,allowed){
     ws.session=accounts.token(req);
     ws.username=username;
     let ready=false,alive=true,messages=0,saves=0,nextChat=0;
+    const reports=new Map();
+    ws.offerReport=source=>{
+      const now=Date.now();
+      for(const [name,item] of reports)if(item.until<=now)reports.delete(name);
+      reports.set(source.username,{source,until:now+15000});
+      ws.send(JSON.stringify({type:'reportable',from:source.username}));
+    };
     ws.on('error',()=>ws.terminate());
     ws.on('pong',()=>{alive=true;});
     const check=setInterval(async()=>{
@@ -53,7 +62,8 @@ function attachLive(server,db,accounts,allowed){
       clearInterval(check);
       if(players.get(id)===ws)players.delete(id);
     });
-    db.query('SELECT progress FROM players WHERE id=$1',[id]).then(({rows})=>{
+    db.query('SELECT progress,online_revision FROM players WHERE id=$1',[id]).then(({rows})=>{
+      ws.revision=rows[0].online_revision;
       ready=true;
       ws.send(JSON.stringify({type:'join',username,elapsed:elapsed(),seed:accounts.epoch>>>0,save:rows[0].progress}));
     }).catch(()=>ws.close(1011));
@@ -62,7 +72,27 @@ function attachLive(server,db,accounts,allowed){
       if(++messages>900)return ws.close(1008);
       try{
         const data=JSON.parse(raw);
-        if(data.type==='residentHit'){
+        if(data.type==='report'){
+          const item=reports.get(data.target);
+          if(!item)return;
+          reports.delete(data.target);
+          if(item.until<=Date.now()||item.source.readyState!==ws.OPEN)return;
+          item.source.send(JSON.stringify({type:'reported',from:username}));
+          ws.send(JSON.stringify({type:'reportSent',target:data.target}));
+        }else if(data.type==='contact'){
+          const now=Date.now();
+          if(!ws.actor||ws.effects?.officer?.escorting||now<ws.nextPunch||now<ws.reaction?.until||
+            !['Push','Hug','Smooch'].includes(data.kind))return;
+          const target=Array.from(players.values()).find(peer=>peer.username===data.target);
+          if(!target?.actor||target===ws||target.effects?.officer?.escorting||now<target.protectedUntil||
+            !T.playerReach(ws.actor,target.actor))return;
+          ws.nextPunch=now+1500;
+          target.protectedUntil=now+1500;
+          const action=JSON.stringify({type:'contact',kind:data.kind,from:username,target:data.target,
+            x:ws.actor.x,y:ws.actor.y,tx:target.actor.x,ty:target.actor.y});
+          for(const peer of players.values())if(peer.actor&&peer.readyState===peer.OPEN)peer.send(action);
+          target.offerReport(ws);
+        }else if(data.type==='residentHit'){
           const now=Date.now();
           if(!ws.actor?.strike||ws.effects?.officer?.escorting||now<ws.nextPunch||now<ws.reaction?.until||
             !Number.isInteger(data.id)||data.id<0||data.id>=residentCount||
@@ -77,8 +107,9 @@ function attachLive(server,db,accounts,allowed){
           if(!target?.actor||target===ws||target.effects?.officer?.escorting||now<target.protectedUntil||
             !T.playerReach(ws.actor,target.actor))return;
           ws.nextPunch=now+1000;
-          target.reaction={kind:'faint',cause:'punch',from:username,until:now+1500};
+          target.reaction={kind:'faint',cause:'punch',from:username,start:now,until:now+1500};
           target.protectedUntil=now+3000;
+          target.offerReport(ws);
         }else if(data.type==='callout'){
           if(typeof data.text!=='string'||data.text.length>240)return;
           if(Date.now()<nextChat){
@@ -101,16 +132,15 @@ function attachLive(server,db,accounts,allowed){
           const save=data.state?{state:data.state,chaseUntil}:null;
           if(data.state!==null&&(!Array.isArray(data.state?.people)||!data.state.player||
             !Number.isFinite(data.state.player.x)||!Number.isFinite(data.state.player.y)))return;
-          const result=await db.query(`UPDATE players SET progress=$1 WHERE id=$2 AND approved
+          const result=await db.query(`UPDATE players SET progress=$1 WHERE id=$2 AND approved AND online_revision=$4
             AND EXISTS (SELECT 1 FROM sessions WHERE player_id=$2 AND token_hash=$3 AND expires>now())`,
-            [save?JSON.stringify(save):null,id,ws.session]);
+            [save?JSON.stringify(save):null,id,ws.session,ws.revision]);
           if(!result.rowCount)ws.close(4002,'Signed out');
           else{
             const player=data.state?.player;
-            ws.stats=player?Object.fromEntries(Object.keys(T.remoteStats).map(key=>
-              [key,Number.isFinite(player[key])?player[key]:null])):null;
+            ws.stats=player?T.editStats(data.state):null;
             if(ws.pendingEdit&&data.editId===ws.pendingEdit.id){
-              ws.pendingEdit.finish(!!player&&Object.entries(ws.pendingEdit.changes).every(([k,v])=>player[k]===v));
+              ws.pendingEdit.finish(!!player&&Object.entries(ws.pendingEdit.changes).every(([k,v])=>ws.stats[k]===v));
             }
             if(data.exit===true)ws.send(JSON.stringify({type:'saved'}));
           }
@@ -128,7 +158,14 @@ function attachLive(server,db,accounts,allowed){
           const cloud=ws.cloud;
           const officer=point(data.officer)?{x:data.officer.x,y:data.officer.y,down:data.officer.down===true,escorting:data.officer.escorting===true}:null;
           ws.effects=cloud||officer?{username,cloud,officer}:null;
+          ws.indoor=null;
           if(data.type==='hide'){
+            const a=data.indoor,boxes=interiors.get(a?.room);
+            if(boxes&&Interiors.valid(boxes,a.x,a.y)&&typeof a.outfit==='string'&&typeof a.bottom==='string'&&
+              Object.hasOwn(T.outfits,a.outfit)&&!T.outfits[a.outfit].bottom&&Object.hasOwn(T.outfits,a.bottom)&&
+              (a.bottom==='none'||T.outfits[a.bottom].bottom)){
+              ws.indoor={room:a.room,username,x:a.x,y:a.y,outfit:a.outfit,bottom:a.bottom};
+            }
             ws.actor=null;
             const end=data.waitUntil,now=elapsed();
             ws.waiting=Number.isFinite(end)&&end>now&&end<=now+720000?{end,seen:Date.now()}:null;
@@ -176,10 +213,19 @@ function attachLive(server,db,accounts,allowed){
       if(age>=hit.duration)residentHits.delete(id);
       else hits.push({id,from:hit.from,x:hit.x,y:hit.y,age});
     }
-    const frame=JSON.stringify({type:'street',residentHits:hits,actors:Array.from(players.values(),ws=>ws.actor&&{...ws.actor,
+    const frame=JSON.stringify({type:'street',wall,residentHits:hits,actors:Array.from(players.values(),ws=>ws.actor&&{...ws.actor,
       protected:wall<ws.protectedUntil,reaction:wall<ws.reaction?.until?ws.reaction:null}).filter(Boolean),
       effects});
-    for(const ws of players.values())if(ws.readyState===ws.OPEN&&ws.bufferedAmount<16384)ws.send(frame);
+    const groups=new Map(),frames=new Map();
+    for(const {indoor} of players.values()){
+      if(!indoor)continue;
+      if(!groups.has(indoor.room))groups.set(indoor.room,[]);
+      groups.get(indoor.room).push(indoor);
+    }
+    for(const [room,actors] of groups)frames.set(room,JSON.stringify({type:'indoor',room,actors}));
+    for(const ws of players.values()){
+      if(ws.readyState===ws.OPEN&&ws.bufferedAmount<16384)ws.send(ws.indoor?frames.get(ws.indoor.room):frame);
+    }
   },50);
   timer.unref();
   server.on('close',()=>clearInterval(timer));
@@ -205,6 +251,6 @@ function attachLive(server,db,accounts,allowed){
     const token=accounts.token(req);
     if(token)for(const ws of players.values())if(ws.session===token)ws.close(4002,'Signed out');
   }
-  return {closeSession,roster,edit};
+  return {closeSession,roster,edit,elapsed,connected:id=>players.has(id)};
 }
 module.exports={attachLive};

@@ -5,7 +5,7 @@ const {PGlite}=require('@electric-sql/pglite');
 const {accounts}=require('../accounts.cjs');
 const routes=require('../admin.cjs');
 
-test('admin credentials, separate cookie, read-only saves and logout',async t=>{
+test('admin credentials, separate cookie, controlled save edits and logout',async t=>{
   const db=new PGlite();
   t.after(()=>db.close());
   await accounts(db,true);
@@ -37,7 +37,17 @@ test('admin credentials, separate cookie, read-only saves and logout',async t=>{
   const {data}=await request('players/1');
   assert.equal(data.progress.state.player.cash,17);
   assert.equal(data.solo_progress.player.cash,42);
-  assert.equal((await request('players/1',{})).status,404);
+  assert.equal((await request('players/1',{})).status,400);
+  const patch={mode:'Solo',revision:0,changes:{cash:107,arrests:4,policeStatus:1}};
+  assert.equal((await request('players/1',patch)).status,200);
+  const saved=(await request('players/1')).data;
+  assert.equal(saved.solo_progress.player.arrests,4);
+  assert.equal(saved.solo_progress.officer.until,60000);
+  assert.equal(saved.progress.state.player.cash,17);
+  assert.equal((await request('players/1',patch)).status,409);
+  assert.equal((await request('players/1',{...patch,mode:'Online',changes:{policeStatus:2}})).status,200);
+  assert.equal((await request('players/1')).data.progress.state.player.jailed,true);
+  assert.equal((await request('players/1',{...patch,changes:{approved:true}})).status,400);
   await request('logout',{});
   cookie=original;
   assert.equal((await request('players/1')).status,401);

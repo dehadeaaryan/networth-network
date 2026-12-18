@@ -1626,9 +1626,59 @@ test('side streets have moving cars and walkers outside the saved roster',()=>{
   const s=T.create(),count=s.people.length;
   const cars=T.traffic(s).filter(car=>car.route),walkers=T.walkers(s);
   assert.equal(cars.length,T.sideRoads.length);
-  for(const car of cars)assert.ok(walkers.some(a=>a.route===car.route));
+  assert.ok(new Set(walkers.map(a=>a.route)).size>=T.sideRoads.length);
+  for(const {route} of cars){
+    const a=route.points[0],b=route.points.at(-1);
+    assert.ok((a.x===b.x&&a.y===b.y)||(a.x<T.bounds.left&&b.y<T.bounds.top));
+  }
   for(let i=0;i<80;i++)T.stepTraffic(s);
   for(const a of [...cars,...walkers])assert.ok(Math.hypot(a.x-a.prevX,a.y-a.prevY)>0);
   assert.equal(s.people.length,count);
   assert.ok(!JSON.stringify(s).includes('"travel"'));
+});
+
+test('Online residents and sidewalk walkers match local and visiting dancers, then resume',()=>{
+  const s=T.create(),resident=s.people[0],walker=T.walkers(s)[0];
+  s.online=true;
+  Object.assign(resident,{x:390,y:245});
+  assert.ok(T.emote(s,'Dance'));
+  T.step(s);
+  assert.equal(resident.emote.name,'Dance');
+  assert.equal(resident.emote.start,s.player.emote.start);
+  delete s.player.emote;
+  const travel=walker.travel;
+  s.visitors=[resident,walker].map(a=>({x:a.x+15,y:a.y,remote:true,emote:{name:'Dance',start:s.tick,end:Infinity}}));
+  T.step(s);
+  T.stepTraffic(s);
+  for(const a of [resident,walker]){
+    assert.equal(a.emote.name,'Dance');
+    assert.equal(a.emote.start,s.visitors[0].emote.start);
+  }
+  assert.equal(walker.travel,travel);
+  s.visitors=[];
+  T.step(s);
+  T.stepTraffic(s);
+  assert.ok(!resident.emote&&!walker.emote);
+  assert.ok(walker.travel>travel);
+});
+
+test('street gestures respect friendship, reach, police reports and cooldowns',()=>{
+  for(const kind of ['Push','Hug','Smooch']){
+    const s=T.create(),a=s.people[0];
+    Object.assign(a,{x:s.player.x+16,y:s.player.y});
+    const before=a.x;
+    assert.ok(T.contact(s,a,kind,()=>0));
+    assert.equal(T.gesture(s.player,s.tick).kind,kind);
+    assert.ok(s.officer);
+    if(kind==='Push')assert.ok(a.x>before);
+    assert.equal(T.contact(s,a,kind),false);
+    s.tick+=40;s.officer=null;
+    s.player.friends={[a.id]:{level:2}};
+    a.x=before;
+    assert.ok(T.contact(s,a,kind,()=>0));
+    assert.ok(!s.officer);
+    s.tick+=40;
+    a.x+=120;
+    assert.equal(T.contact(s,a,kind),false);
+  }
 });

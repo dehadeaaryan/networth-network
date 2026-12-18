@@ -42,8 +42,9 @@ el('theme').onclick=()=>{
 const account=document.documentElement.dataset.account;
 let live=null;
 const logout=el('logout');
-let soloSave=null, soloSaving=null;
+let soloSave=null, soloSaving=null,soloRevision=0,soloConflict=false;
 function saveSolo(){
+  if(soloConflict)return Promise.resolve(false);
   if(!account||s.online||!started||arrivalStarted!==null)return Promise.resolve(true);
   if(soloSaving)return soloSaving.then(()=>saveSolo());
   const {realMs,...state}=s;
@@ -51,8 +52,17 @@ function saveSolo(){
   state.officer=s.officer&&{...s.officer,until:Math.max(0,s.officer.until-(realMs??performance.now()))};
   state.fartReady=Town.fartWait(s);
   const body=JSON.stringify(state);
-  soloSaving=fetch('/api/solo',{method:'POST',headers:{'Content-Type':'application/json'},
-    body,keepalive:true}).then(response=>response.ok,()=>false).finally(()=>{soloSaving=null;});
+  soloSaving=fetch('/api/solo',{method:'POST',headers:{'Content-Type':'application/json','X-Solo-Revision':String(soloRevision)},
+    body,keepalive:true}).then(response=>{
+      if(response.status===409){
+        soloConflict=true;
+        paused=true;
+        el('disconnect-title').textContent='Solo save changed';
+        el('disconnect-message').textContent='Return to the mode picker and continue Solo to load the updated save.';
+        el('disconnected').showModal();
+      }
+      return response.ok;
+    },()=>false).finally(()=>{soloSaving=null;});
   return soloSaving;
 }
 let soloReady=!account;
@@ -65,7 +75,7 @@ async function loadSolo(){
     if(!response.ok)throw new Error('Save unavailable');
     const data=await response.json();
     if(!Object.hasOwn(data,'save'))throw new Error('Invalid save response');
-    soloSave=data.save;
+    soloSave=data.save;soloRevision=data.revision??0;
     soloReady=true;
     el('continue-solo').hidden=!soloSave;
     play.textContent=soloSave?'New Solo Game':'Play Solo';
@@ -326,7 +336,7 @@ function renderMarket(){
 }
 function renderActions(){
   const event=Town.storyEvents[s.storyEvent];
-  const actions=availableActions();
+  const actions=availableActions().filter(k=>Interiors.offers(room,activeStation,k));
   if(event?.room===room&&!Town.storyWait(s))actions.push(99);
   function actionButton(index){
     const button=document.createElement('button');
@@ -395,6 +405,11 @@ function renderActions(){
     group.append(buttons);
     return group;
   }));
+  if(!actions.length&&activeStation!==0){
+    const hint=document.createElement('p');
+    hint.textContent='No actions available here right now. Visit the front desk for other options.';
+    el('room-actions').append(hint);
+  }
 }
 let chatEnabled=false, chattingWith=null, nearbyResident=null, calloutKey=null, chatPending=false;
 const memoryTurns=24;
@@ -711,7 +726,20 @@ el('street-form').onsubmit=event=>{
   el('chat-input').value=message;
   void submitChat(true);
 };
+let reportKey='';
 function checkProximity(){
+  const reports=s.online?live?.reportable()||[]:[];
+  if(reportKey!==reports.join(',')){
+    reportKey=reports.join(',');
+    el('reports').hidden=!reports.length;
+    el('reports').replaceChildren(...reports.map(name=>{
+      const button=document.createElement('button');
+      button.textContent='Call police on '+name;
+      button.onclick=()=>{live.report(name);button.disabled=true;};
+      return button;
+    }));
+  }
+  for(const id of ['push','hug','smooch','surprise'])el(id).disabled=paused||!!s.visitorReaction||s.tick<p.readyAt;
   const peer=room===null?Town.nearbyPlayer(s):null;
   const a=!peer&&room===null&&!s.officer?.escorting&&!p.emote&&!p.jailed&&!p.ending?Town.listener(s):null;
   const waiting=Town.attend(s,a,!!(a&&chatPending&&a===inlinePartner));
@@ -763,6 +791,19 @@ function fart(){
   canvas.focus();
 }
 el('fart').onclick=fart;
+for(const kind of ['Push','Hug','Smooch','Surprise']){
+  el(kind.toLowerCase()).onclick=()=>{
+    if(paused||room!==null)return;
+    const target=Town.nearbyPlayer(s)||nearbyResident;
+    const action=kind==='Surprise'?(Math.random()<.5?'Hug':'Smooch'):kind;
+    if(!Town.contact(s,target,action))return;
+    keys.clear();
+    if(target.remote)live.contact(target.username,action);
+    gameAudio.play(action==='Push'?'hit':'emote');
+    checkProximity();
+    canvas.focus();
+  };
+}
 el('punch').onclick=()=>throwPunch(Town.nearbyPlayer(s)||nearbyResident);
 function throwPunch(target){
   if(paused||room!==null||!target||s.visitorReaction)return;
@@ -906,7 +947,35 @@ function openInterview(){
   if(chatEnabled)el('chat-input').focus();
 }
 let room = null;
-let interiorScene=null;
+let interiorScene=null,activeStation=0;
+const roomCard=document.querySelector('.room-card'),roomArt=el('room-art');
+function closeStation(){
+  roomCard.hidden=true;
+  keys.clear();
+  roomArt.focus({preventScroll:true});
+}
+function openStation(box){
+  if(!box||room===null)return;
+  if(box.kind==='exit'){leave();return;}
+  keys.clear();
+  interiorScene.stop();
+  activeStation=box.i;
+  el('station-name').textContent=box.label;
+  roomCard.hidden=false;
+  roomCard.scrollTop=0;
+  renderActions();
+  refresh();
+  el('room-close').focus({preventScroll:true});
+}
+el('room-close').onclick=closeStation;
+el('room-use').onclick=()=>{
+  const nearby=interiorScene.near();
+  if(nearby)openStation(nearby);
+  else interiorScene.go(interiorScene.boxes[0]);
+};
+roomArt.addEventListener('pointerdown',e=>{
+  if(!roomCard.hidden){e.stopImmediatePropagation();closeStation();}
+});
 let lastLaundryRegular=null;
 let speakingUntil=0;
 const reduceInteriorMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -915,7 +984,11 @@ function showRoomSpeech(message){
   speakingUntil=performance.now()+Math.min(3200,1200+message.length*12);
 }
 function paintInterior(now){
-  if(interiorScene)interiorScene(reduceInteriorMotion?0:now,now<speakingUntil,p.energy);
+  if(!interiorScene)return;
+  const label=interiorScene.near()?.label;
+  const text=label?label+' · E':'Walk to '+interiorScene.boxes[0].label.toLowerCase();
+  if(el('room-use').textContent!==text)el('room-use').textContent=text;
+  interiorScene.draw(reduceInteriorMotion?0:now,p,live?.guests?.(room)||[],Math.min(1,acc/50));
 }
 let lastDoor = null;
 let guidedRoom=null;
@@ -1033,7 +1106,9 @@ function enter(id){
   const daysUntilCheckup=Math.max(0,Math.ceil((p.checkupAt+Town.ticksPerMonth-s.time)/Town.ticksPerDay));
   el('room-title').textContent=Town.places[room].name;
   el('interior').dataset.room=id;
-  interiorScene=createInteriorScene(el('room-art'),room);
+  activeStation=0;
+  roomCard.hidden=true;
+  interiorScene=Interiors.create(roomArt,room,openStation);
   el('room-speaker').textContent=interiorHosts[room].name;
   el('bank-statement').hidden=room!==9;
   const refusal=Town.hygieneBlock(s,room,0);
@@ -1041,7 +1116,7 @@ function enter(id){
   paintInterior(performance.now());
   renderActions();
   el('interior').hidden=false;
-  (el('room-actions').querySelector('button:not(:disabled)')||el('leave')).focus();
+  roomArt.focus({preventScroll:true});
   refresh();
 }
 el('fullscreen').onclick=async ()=>{
@@ -1222,6 +1297,14 @@ window.addEventListener('keydown',e=>{
   if(fightStarted!==null&&e.key==='Escape'){finishArrival();return;}
   if(el('disconnected').open||jail.open||!started||deathStarted!==null||ending.open||localInterviewDialog.open||cutscene.open||closedDoor.open||chat.open||arrivalStarted!==null||el('inventory').open||alarm.open||debugDialog.open||bus.open||el('schedule').open||rumorBook.open||townActivity.open)return;
   if(s.officer?.escorting)return;
+  if(room!==null&&!paused){
+    if(e.key==='Escape'){e.preventDefault();if(roomCard.hidden)leave();else closeStation();return;}
+    if(!roomCard.hidden||e.target.matches('input,textarea,select'))return;
+    const key=e.key.length===1?e.key.toLowerCase():e.key;
+    if(Object.hasOwn(directions,key)){e.preventDefault();keys.add(key);}
+    if(key==='e'&&!e.repeat){e.preventDefault();el('room-use').click();}
+    return;
+  }
   if(e.code==='Space'&&room===null&&!paused&&!e.repeat&&!e.target.matches('input,button,textarea')){
     e.preventDefault();
     streetInput.focus();
@@ -1249,7 +1332,7 @@ window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&room!==null){leave();return;}
   if(room===null&&Object.hasOwn(directions,e.key)){e.preventDefault();guidedRoom=null;s.trackedRoom=null;keys.add(e.key);}
 });
-window.addEventListener('keyup',e=>keys.delete(e.key));
+window.addEventListener('keyup',e=>keys.delete(e.key.length===1?e.key.toLowerCase():e.key));
 window.addEventListener('blur',()=>keys.clear());
 canvas.addEventListener('pointerdown',e=>{
   if(!started||paused||room!==null||arrivalStarted!==null||deathStarted!==null)return;
@@ -1511,11 +1594,13 @@ function buildRemoteEditor(row,fields){
   const panel=document.createElement('section');
   fields.append(panel);
   const inputs=[];
-  const labels={cash:'Wallet',fundShares:'Fund shares',speedMultiplier:'Walking speed'};
+  const labels={cash:'Wallet',fundShares:'Fund shares',speedMultiplier:'Walking speed',policeStatus:'Police status',tempCompleted:'Temp jobs',rank:'Career rank'};
   for(const [key,[min,max,step=1]] of Object.entries(Town.remoteStats)){
-    const label=document.createElement('label'),input=document.createElement('input');
+    const label=document.createElement('label'),input=document.createElement(key==='policeStatus'?'select':'input');
     label.textContent=labels[key]||key[0].toUpperCase()+key.slice(1);
-    Object.assign(input,{type:'number',min,max,step,placeholder:'Unchanged'});
+    if(key==='policeStatus'){
+      ['Clear','Pursuit','Jailed'].forEach((name,i)=>input.add(new Option(name,i)));
+    }else Object.assign(input,{type:'number',min,max,step,placeholder:'Unchanged'});
     const value=row.stats[key];
     if(Number.isFinite(value))input.value=Math.max(min,Math.min(max,Math.round(value/step)*step)).toFixed(step===1?0:2);
     inputs.push({key,input,original:input.value});
@@ -1527,7 +1612,7 @@ function buildRemoteEditor(row,fields){
     event.preventDefault();
     const changes={};
     for(const {key,input,original} of inputs){
-      if(input.value&&input.value!==original)changes[key]=input.valueAsNumber;
+      if(input.value&&input.value!==original)changes[key]=Number(input.value);
     }
     if(!Town.validEdit(changes)){debugStatus.textContent='Change a value first.';return;}
     const submit=form.querySelector('[type=submit]');
@@ -1937,6 +2022,10 @@ function update(){
   Town.traffic(s);
   for(const a of actors){a.prevX=a.x;a.prevY=a.y;}
   let dx=0,dy=0;for(const key of keys){dx+=directions[key][0];dy+=directions[key][1];}
+  if(room!==null){
+    if(roomCard.hidden)interiorScene.move(dx,dy,Math.min(6,3*p.speedMultiplier*Town.walkingFactor(s)));
+    dx=dy=0;
+  }
   const reaction=room===null&&!s.officer?.escorting&&s.visitorReaction;
   if(reaction){
     p.target=null;p.route=[];

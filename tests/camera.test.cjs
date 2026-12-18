@@ -66,3 +66,15 @@ test('every accessible room has a host for its interior and dialogue',()=>{
   const hosts=vm.runInContext('interiorHosts',view);
   for(const {room} of Town.entrances)assert.ok(hosts[room]?.name,Town.places[room].name);
 });
+
+test('repeated Online samples stop the stride at the end of interpolation',()=>{
+  vm.runInContext(fs.readFileSync(require.resolve('../game/online.js'),'utf8'),view);
+  const first={x:10,y:15,prevX:10,prevY:15,received:0};
+  const next={x:15,y:15};
+  const moving={...next,...view.interpolation(next,first,50)};
+  const repeated={...next,...view.interpolation(next,moving,100)};
+  assert.equal(view.actorMoving(repeated,.8),true);
+  assert.equal(view.actorMoving(repeated,1),false);
+  assert.equal(view.actorMoving(first,0),false);
+  assert.equal(view.actorMoving({...next,prevX:10,prevY:15},1),true);
+});

@@ -11,13 +11,13 @@ function connectTown(join,disconnected,onMessage){
     if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify(message));
   }
   function sync(){send({type:'sync',sent:performance.now()});}
-  function save(exit=false){
+  function save(exit=false,editId){
     if(!joined||!s.online||arrivalStarted!==null)return;
-    const {visitors,visitorEffects,rest,realMs,...state}=s;
+    const {visitors,visitorEffects,visitorReaction,residentHits,rest,realMs,...state}=s;
     state.fartReady=elapsed()+Town.fartWait(s);
     state.player={...p,target:null,route:[],walking:false};
     const chaseLeft=s.officer?Math.max(0,s.officer.until-(s.realMs??performance.now())):0;
-    send({type:'save',exit,chaseLeft,state:p.ending||p.energy<=0?null:state});
+    send({type:'save',exit,editId,chaseLeft,state:p.ending||p.energy<=0?null:state});
     lastSave=performance.now();
   }
   function publish(){
@@ -59,19 +59,37 @@ function connectTown(join,disconnected,onMessage){
       joined=true;
       sync();
       join(data.save);
+    }else if(data.type==='adminEdit'&&joined&&!leaving&&s.online&&!p.ending&&Town.validEdit(data.changes)){
+      Object.assign(p,data.changes);
+      if(['checking','savings','fundShares'].some(key=>key in data.changes))p.accountOpen=true;
+      save(false,data.editId);
+      refresh();
     }else if(data.type==='saved'){
       if(leaving)location.reload();
     }else if(data.type==='callout'&&joined){
-      if(data.username!==username){
-        callouts.set(data.username,{text:data.text,until:now+4000});
-        onMessage(data.username,data.text);
-      }
+      if(data.username!==username)callouts.set(data.username,{text:data.text,until:now+4000});
+      // Only show our own line after the server accepts the message.
+      onMessage(data.username===username?'You':data.username,data.text);
+    }else if(data.type==='chatWait'){
+      onMessage('Chat','Message not sent. Wait a moment and try again.');
     }else if(data.type==='clock'){
       offset=data.elapsed-now;
     }else if(data.type==='sync'){
       offset=data.elapsed-(data.sent+now)/2;
     }else if(data.type==='street'&&joined){
       for(const [name,line] of callouts)if(line.until<=now)callouts.delete(name);
+      const reaction=data.actors.find(a=>a.username===username)?.reaction;
+      if(reaction&&reaction.until!==s.visitorReaction?.until){
+        delete p.emote;
+        Object.assign(p,{target:null,route:[],seated:false,walking:false});
+        const hit=reaction.cause==='punch';
+        gameAudio.play(hit?'hit':'toot');
+        onMessage(reaction.from,hit?'Punched you!':'Caught you in a fart cloud!');
+      }
+      s.visitorReaction=reaction;
+      s.residentHits=(data.residentHits||[]).filter(hit=>hit.from!==username).map(hit=>({
+        ...hit,hitAt:s.tick-hit.age/50
+      }));
       const nextEffects=new Map();
       for(const effect of data.effects||[]){
         if(effect.username===username)continue;
@@ -111,7 +129,12 @@ function connectTown(join,disconnected,onMessage){
     if(document.hidden)save();else sync();
   });
   window.addEventListener('pagehide',()=>{save();socket.close();});
-  return {save,elapsed,leave(){leaving=true;save(true);},say(text){send({type:'callout',text});},get seed(){return seed;}};
+  return {save,elapsed,publish,
+    residentHit(a){
+      publish();
+      send({type:'residentHit',id:a.id,x:a.x,y:a.y,ticks:a.wakeAt-s.tick});
+    },
+    punch(target){publish();send({type:'punch',target});},leave(){leaving=true;save(true);},say(text){send({type:'callout',text});},get seed(){return seed;}};
 }
 
 function interpolation(next,previous,now){

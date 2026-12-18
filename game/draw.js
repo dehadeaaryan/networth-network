@@ -45,6 +45,11 @@ function drawEmoteIcon(ctx,name,x,y){
     for(let i=0;i<row.length;i++)if(row[i]==='1')ctx.fillRect(x+i,y+j,1,1);
   });
 }
+function actorMoving(actor,fraction){
+  // Repeated network frames retain the last segment even after it ends.
+  if(Number.isFinite(actor.received)&&fraction>=1)return false;
+  return actor.x!==actor.prevX||actor.y!==actor.prevY;
+}
 function emotePose(actor,tick){
   const action=actor.emote;
   if(!action||tick<action.start||tick>=action.end)return null;
@@ -175,16 +180,7 @@ function renderer(canvas,minimap){
     }
     const main=[];
     for(let x=left-40;x<=right+40;x+=8)main.push([x,avenue(x)]);
-    const roads=[main,
-      [[-353,avenue(-353)],[-332,54],[-354,-122],[-351,-300],[-98,-298],[215,-252],[369,-305],[653,-306],[811,-248],[776,-67],[801,avenue(801)]],
-      [[-353,avenue(-353)],[-353,333],[-296,459],[-132,497],[121,457],[298,424],[535,461],[783,444],[846,330],[801,avenue(801)]],
-      [[-80,-294],[-39,-168],[-99,-28],[-14,75],[-49,avenue(-49)]],
-      [[-86,-55],[89,-26],[246,-26],[446,-17],[575,-30],[778,-76]],
-      [[548,-35],[547,-151],[591,-304]],
-      [[1136,-460],[1140,-103],[1097,70],[1116,avenue(1116)],[1133,436],[1085,525],[771,507],[752,445]],
-      [[-614,566],[-351,509],[-306,433]],
-      [[-129,497],[-56,590],[-68,756],[199,719],[457,756],[739,714],[876,759],[1123,707],[1085,525]],
-      [[535,461],[497,573],[520,743]]];
+    const roads=[main,...Town.sideRoads];
     function trace(ctx,path){
       ctx.moveTo(...path[0]);
       for(let i=1;i<path.length-1;i++){
@@ -475,7 +471,26 @@ function renderer(canvas,minimap){
   }
   function drawCar(car,night,tick){
     const {direction:d,color,blocked}=car;
-    c.save();c.translate(Math.round(car.x),car.y);c.scale(d,1);
+    c.save();c.translate(Math.round(car.x),car.y);
+    if(car.route){
+      // A centered overhead sprite keeps the wheels inside the lane on bends.
+      c.rotate(car.angle);
+      oval(1,1,31,10,'#17272850');
+      rect(-29,-9,58,18,'#233038');
+      rect(-28,-8,56,16,color);
+      rect(-19,-7,32,14,'#263f4e');
+      rect(-16,-6,26,12,'#91bcc4');
+      rect(-12,-7,17,14,color);
+      rect(-11,-6,15,2,'#ffffff55');
+      for(const y of [-7,4]){
+        rect(-29,y,3,3,blocked?'#ff503c':'#942f2c');
+        rect(26,y,3,3,'#fff2ad');
+        if(night>.2)polygon([[29,y],[68,y-6],[68,y+8],[29,y+3]],'#fff6be40');
+      }
+      c.restore();
+      return;
+    }
+    c.scale(d,1);
     const ink='#233038';
     oval(1,3,Town.carHalfWidth+1,6,'#17273250');
     // Wheel centers sit at road level. The roof rises behind the footprint.
@@ -834,6 +849,16 @@ function renderer(canvas,minimap){
     }
     if(s.player.target){const {x,y}=s.player.target;rect(x-4,y,9,2,'#fff1bf');}
     const residents=Town.streetResidents(s);
+    // Remote knocks are visual only. Keep private story and retaliation local.
+    for(const hit of s.residentHits||[]){
+      const a=s.people[hit.id];
+      if(!a||a.wakeAt>s.tick)continue;
+      const index=residents.indexOf(a);
+      const fallen={...a,x:hit.x,y:hit.y,prevX:hit.x,prevY:hit.y,down:true,
+        hitAt:hit.hitAt,strike:null,emote:null};
+      if(index<0)residents.push(fallen);
+      else residents[index]=fallen;
+    }
     const visitors=s.visitors||[];
     const visitorEffects=s.visitorEffects||[];
     for(const effect of visitorEffects){
@@ -853,9 +878,10 @@ function renderer(canvas,minimap){
     const night=1-Math.max(0,Math.min(1,(daytime-5)/2,(21-daytime)/3));
     if(district){
       if(fight===null){
+        for(const walker of Town.walkers(s))actors.push(walker);
         for(const car of Town.traffic(s)){
           const x=car.prevX+(car.x-car.prevX)*alpha;
-          actors.push({...car,vehicle:true,x,y:avenue(x)+10*car.direction});
+          actors.push({...car,vehicle:true,x,y:car.route?car.prevY+(car.y-car.prevY)*alpha:avenue(x)+10*car.direction});
         }
 
       }
@@ -903,10 +929,11 @@ function renderer(canvas,minimap){
         c.rotate(Math.PI/2);
         c.translate(-x,-y);
       }
-      const moving=sleeping===null&&!carried&&(a===s.player?a.target||a.walking:a.x!==a.prevX||a.y!==a.prevY);
+      const moving=sleeping===null&&!carried&&actorMoving(a,fraction);
       const phase=stillView.matches?0:Math.sin(time/94+(a.id||0));
       const knockedDown=a.down||s.tick<a.wakeAt;
-      const reaction=knockedDown?'faint':cloud?.reactions.get(a);
+      const onlineReaction=a===s.player?s.visitorReaction:a.reaction;
+      const reaction=knockedDown?'faint':onlineReaction?.kind||cloud?.reactions.get(a);
       const rubbing=a===s.player?rubTime>0:!!a.rubbing;
       const pose=reaction||rubbing?null:emotePose(a,s.tick+alpha);
       const stride=pose?pose.stride:moving?Math.round(phase*2):0;

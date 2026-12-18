@@ -278,17 +278,100 @@ const Town = (() => {
   // sleep and saves don't move traffic or replay horns.
   const trafficByTown=new WeakMap();
   const avenue=x=>205+Math.round(9*Math.sin((x-245)/124)+27*Math.sin(Math.min(0,x)/165));
+  const sideRoads=[
+      [[-353,avenue(-353)],[-332,54],[-354,-122],[-351,-300],[-98,-298],[215,-252],[369,-305],[653,-306],[811,-248],[776,-67],[801,avenue(801)]],
+      [[-353,avenue(-353)],[-353,333],[-296,459],[-132,497],[121,457],[298,424],[535,461],[783,444],[846,330],[801,avenue(801)]],
+      [[-80,-294],[-39,-168],[-99,-28],[-14,75],[-49,avenue(-49)]],
+      [[-86,-55],[89,-26],[246,-26],[446,-17],[575,-30],[778,-76]],
+      [[548,-35],[547,-151],[591,-304]],
+      [[1136,-460],[1140,-103],[1097,70],[1116,avenue(1116)],[1133,436],[1085,525],[771,507],[752,445]],
+      [[-614,566],[-351,509],[-306,433]],
+      [[-129,497],[-56,590],[-68,756],[199,719],[457,756],[739,714],[876,759],[1123,707],[1085,525]],
+      [[535,461],[497,573],[520,743]]];
+  // Sample the same quadratic curves as streets(), indexed by distance.
+  function makeRoute(path){
+    const points=[];
+    let length=0;
+    function add(x,y){
+      const last=points.at(-1);
+      if(last)length+=Math.hypot(x-last.x,y-last.y);
+      points.push({x,y,length});
+    }
+    add(...path[0]);
+    for(let i=1;i<path.length-1;i++){
+      const start=points.at(-1),[x,y]=path[i],[nx,ny]=path[i+1];
+      for(let n=1;n<=48;n++){
+        const t=n/48,u=1-t;
+        add(u*u*start.x+2*t*u*x+t*t*(x+nx)/2,u*u*start.y+2*t*u*y+t*t*(y+ny)/2);
+      }
+    }
+    add(...path.at(-1));
+    return {points,length};
+  }
+  const roadRoutes=sideRoads.map(makeRoute);
+  const sidewalks=[...roadRoutes,makeRoute(Array.from({length:96},(_,i)=>{
+    const x=bounds.left+i*20;
+    return [x,avenue(x)];
+  }))];
+  function position(route,travel,offset){
+    const {length,points}=route;
+    const turn=Math.PI*offset,half=length+turn;
+    const forward=travel<half,along=travel%half;
+    const distance=forward?Math.min(length,along):Math.max(0,length-along);
+    let low=0,high=points.length-1;
+    while(high-low>1){
+      const mid=(low+high)>>1;
+      if(points[mid].length<distance)low=mid;else high=mid;
+    }
+    const a=points[low],b=points[high],fraction=(distance-a.length)/(b.length-a.length);
+    const angle=Math.atan2(b.y-a.y,b.x-a.x)-(forward?0:Math.PI)-Math.max(0,along-length)/offset;
+    return {x:a.x+(b.x-a.x)*fraction-offset*Math.sin(angle),
+      y:a.y+(b.y-a.y)*fraction+offset*Math.cos(angle),angle};
+  }
+  const palette=['#ce634b','#4d8198','#c09346','#79699a','#549279','#ebe1ba'];
+  function spawn(route,index,offset,fraction){
+    const travel=route.length*fraction,point=position(route,travel,offset);
+    return {...point,prevX:point.x,prevY:point.y,route,travel,offset,direction:1,
+      color:palette[index%palette.length],waiting:0,id:100+index};
+  }
+  const walkersByTown=new WeakMap();
+  function walkers(s){
+    if(!walkersByTown.has(s)){
+      const crowd=sidewalks.flatMap((route,i)=>route.length>900?
+        [spawn(route,i,30,.25),spawn(route,i+11,30,1.35)]:[spawn(route,i,30,.52)]);
+      walkersByTown.set(s,crowd);
+    }
+    return walkersByTown.get(s);
+  }
+  function advanceRoute(actor,speed,people){
+    actor.prevX=actor.x;
+    actor.prevY=actor.y;
+    const travel=(actor.travel+speed)%(2*(actor.route.length+Math.PI*actor.offset));
+    const next=position(actor.route,travel,actor.offset);
+    if(people){
+      actor.blocked=people.some(person=>routeContact(person,next)&&
+        Math.hypot(next.x-person.x,next.y-person.y)<Math.hypot(actor.x-person.x,actor.y-person.y));
+      if(actor.blocked)return;
+    }
+    Object.assign(actor,next,{travel});
+  }
+  function routeContact(a,car){
+    const dx=a.x-car.x,dy=a.y-car.y,c=Math.cos(car.angle),s=Math.sin(car.angle);
+    return Math.abs(dx*c+dy*s)<carHalfWidth+6&&Math.abs(dy*c-dx*s)<11;
+  }
   const carHalfWidth=30;
   const lane=(x,d)=>avenue(x)+10*d;
   function traffic(s){
     if(!trafficByTown.has(s)){
       const cars=[[-211,1,'#c35239'],[872,-1,'#e1b05b'],[1260,1,'#467e85'],[164,-1,'#e9dfbc']]
         .map(([x,direction,color])=>({x,prevX:x,direction,color,waiting:0}));
+      roadRoutes.forEach((route,i)=>cars.push(spawn(route,i,10,.3+i*.052)));
       trafficByTown.set(s,cars);
     }
     return trafficByTown.get(s);
   }
   function carContact(a,car){
+    if(car.route)return routeContact(a,car);
     return Math.abs(a.x-car.x)<carHalfWidth+6&&Math.abs(a.y-lane(car.x,car.direction))<11;
   }
   function bodyDistance(a,b){
@@ -455,7 +538,7 @@ const Town = (() => {
     const locals=people.filter(a=>!a.remote);
     for(const a of locals){
       for(const car of cars){
-        if(!carContact(a,car))continue;
+        if(car.route||!carContact(a,car))continue;
         const y=lane(car.x,car.direction);
         const dx=carHalfWidth+6-Math.abs(a.x-car.x),dy=11-Math.abs(a.y-y);
         if(dx<dy)a.x+=a.x<car.x?-dx:dx;
@@ -467,8 +550,13 @@ const Town = (() => {
       for(const b of placed)separate(a,b,cars,s.player);
       placed.push(a);
     }
+    for(const walker of walkers(s))advanceRoute(walker,.75);
     let horn=0;
     for(const car of cars){
+      if(car.route){
+        advanceRoute(car,2.1,people);
+        continue;
+      }
       const d=car.direction;
       car.prevX=car.x;
       const next=car.x+2.3*d;
@@ -476,7 +564,7 @@ const Town = (() => {
         const ahead=(a.x-car.x)*d;
         return ahead>=carHalfWidth&&ahead<carHalfWidth+16&&Math.abs(a.y-lane(next,d))<12;
       });
-      const queued=cars.some(b=>b.direction===d&&(b.x-car.x)*d>0&&(b.x-car.x)*d<2*carHalfWidth+10);
+      const queued=cars.some(b=>!b.route&&b.direction===d&&(b.x-car.x)*d>0&&(b.x-car.x)*d<2*carHalfWidth+10);
       const ahead=pedestrian||people.find(a=>(a.x-car.x)*d>=carHalfWidth&&carContact(a,{x:next,direction:d}));
       car.waiting=ahead?car.waiting+1:0;
       if(car.waiting===9){
@@ -771,7 +859,7 @@ const Town = (() => {
   }
   function flee(s,a,cloud){
     a.seated=false;
-    const angle=Math.atan2(a.y-cloud.y,a.x-cloud.x)+.95*Math.sin(s.tick*.29+a.id*4);
+    const angle=Math.atan2(a.y-cloud.y,a.x-cloud.x)+.95*Math.sin(s.tick*.29+(a.id||0)*4);
     for(const turn of [0,1.1,-1.1,2,-2,Math.PI]){
       const next=walkPoint({x:a.x+3.25*Math.cos(angle+turn),y:a.y+3.25*Math.sin(angle+turn)});
       if(distance(a,next)>1&&clearPath(a,next)){Object.assign(a,next);return;}
@@ -816,15 +904,27 @@ const Town = (() => {
   function inReach(s,a){
     return streetResidents(s).includes(a)&&distance(s.player,a)<=19&&clearPath(s.player,a);
   }
+  function playerReach(from,to){
+    return distance(from,to)<=19&&clearPath(from,to);
+  }
+  function nearbyPlayer(s){
+    if(!s.online||s.officer?.escorting||s.player.jailed||s.player.ending||s.player.emote)return null;
+    return (s.visitors||[]).filter(a=>!a.officer?.escorting&&!a.protected&&playerReach(s.player,a))
+      .sort((a,b)=>distance(a,s.player)-distance(b,s.player))[0];
+  }
   function punch(s,a,random=Math.random){
     if(s.officer?.escorting)return false;
     const p=s.player;
-    if(p.ending||p.jailed||s.tick<p.readyAt||s.tick<a.wakeAt||!inReach(s,a))return false;
+    if(p.ending||p.jailed||s.tick<p.readyAt||s.tick<a.wakeAt||!(a.remote?nearbyPlayer(s)===a:inReach(s,a)))return false;
     if(!exert(p,punchCost))return false;
     Object.assign(p,{target:null,route:[],walking:false,seated:false,readyAt:s.tick+20});
     a.seated=false;
     delete p.emote;delete a.emote;
     p.strike={x:a.x,y:a.y,until:s.tick+7};
+    if(a.remote){
+      startPursuit(s,a.username);
+      return true;
+    }
     const memory=a.social??={};
     Object.assign(memory,{hurt:true,reference:false,cooldown:s.tick+60});
     delete memory.opener;
@@ -837,13 +937,16 @@ const Town = (() => {
     a.hitAt=s.tick;
     a.wakeAt=s.tick+20+Math.floor(random()*41);
     delete a.strike;
+    startPursuit(s,a.name);
+    return true;
+  }
+  function startPursuit(s,name){
     if(!s.officer){
       const {x,y}=places[station].door;
       s.officer={x,y,prevX:x,prevY:y,color:'#345387',route:[]};
     }
     s.officer.until??=(s.realMs??s.tick*50)+60000;
-    note(s,'You hit '+a.name+'. Police are coming.');
-    return true;
+    note(s,'You hit '+name+'. Police are coming.');
   }
   function capture(s){
     const officer=s.officer,p=s.player;
@@ -2203,6 +2306,21 @@ const Town = (() => {
     note(s,'You earned $'+pay+' at '+places[room].name+'.');
     return 'Work complete. +$'+money(pay);
   }
-  return {setScenery,stepOutdoorSleep,say,listener,attend,busy,fed,fartCost,fartWait,fartCooldown,fartRadius,roster,activities,validPlan,events,recent,speaking,create,traffic,stepTraffic,avenue,carHalfWidth,fart,bellyRub,fartCloud,fartDuration,expireChase,worldTime,joinWorld,syncWorld,night,emotes,emote,station,punchCost,inReach,punch,bribe,bribePrice,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
+  // Only these numeric fields can be changed across Online sessions.
+  const remoteStats={
+    health:[1,100],energy:[1,100],cash:[0,cashLimit,.01],checking:[0,1000000,.01],
+    savings:[0,1000000,.01],fundShares:[0,1000000],strength:[0,1000000],
+    intelligence:[0,1000000],charisma:[0,1000000],fitness:[0,1000000],
+    shifts:[0,1000],speedMultiplier:[.5,8,.5]
+  };
+  function validEdit(changes){
+    return changes&&typeof changes==='object'&&!Array.isArray(changes)&&Object.keys(changes).length>0&&
+      Object.entries(changes).every(([key,value])=>{
+        if(!Object.hasOwn(remoteStats,key)||!Number.isFinite(value))return false;
+        const [min,max,step=1]=remoteStats[key];
+        return value>=min&&value<=max&&Math.abs(value/step-Math.round(value/step))<1e-6;
+      });
+  }
+  return {nearbyPlayer,playerReach,inCloud,flee,remoteStats,validEdit,sideRoads,walkers,setScenery,stepOutdoorSleep,say,listener,attend,busy,fed,fartCost,fartWait,fartCooldown,fartRadius,roster,activities,validPlan,events,recent,speaking,create,traffic,stepTraffic,avenue,carHalfWidth,fart,bellyRub,fartCloud,fartDuration,expireChase,worldTime,joinWorld,syncWorld,night,emotes,emote,station,punchCost,inReach,punch,bribe,bribePrice,serveSentence,busStops,busStopAt,busDestinations,fare,ride,companies,marketHour,quote,trade,streetItems,streetItemAt,nearbyItem,useStreetItem,showerPrice,places,hours,cashLimit,isOpen,openingWait,waitForOpening,streetResidents,bankStatement,money,minimumHourly,storyEvents,storyStage,storyWait,setStoryEvent,balance,bounds,ticksPerDay,clock,doorAt,roomsForRent,leaseActions,ticksPerMonth,destination,walk,walkingFactor,foodPercent,foodMinutes,energyDepleted,energyLevel,hoursSinceFood,sleep,canSleep,awakeHours,foodGain,eat,step,choices,decide,note,useRoom,friendship,befriend,streetGreeting,gossip,finishDinerInterview,reserveOpening,interviewQuestions,localInterview,caseNotes,investigation,objective,beg,conversationPatience,leaveConversation,hasReference,rumorGreeting,rumorTopics,passRumor,shareLunch,discussRumor,rumorNotebook,rumorContext,dinerReports,hygiene,hygieneBlock,cleanClothes,presentable,laundryRegular,tempDeadline,newspaperHeadline,publicStory,publicHeadlines,entrances,extraBuildings,decorativeDoor,outfits,outfitId,bottomId,wearing,outfitKey,skill,dressMessage,equip,foods,canEat,dinerMeals,marketStock,clothingStock,workEnergy};
 })();
 if(typeof module!=='undefined')module.exports=Town;

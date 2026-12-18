@@ -938,7 +938,6 @@ meter::-webkit-meter-optimum-value { background: var(--accent); }
 #jail #sentence-time { margin-top: 5px; font-size: .92rem; }
 #serve:disabled { opacity: .72; color: var(--ink); background: var(--glass-control); border-color: var(--glass-edge); }
 
-#street-callout { border-color: var(--accent); }
 #room-actions .food-shelf button.shelf-item {
   background-image: linear-gradient(155deg, #ffffff16, #00000019);
   box-shadow: inset 0 1px #ffffff24, 0 3px 0 #21180c44;
@@ -1157,3 +1156,7 @@ main {
 @media (pointer: coarse) {
   .menu-actions > :is(button,a), .jail-actions > button, .room-footer > button { min-height: 44px; }
 }
+#debug-target:not([hidden]) {display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:4px 20px 12px;font-size:.88rem}
+#debug-target select {padding:6px;max-width:200px}
+#debug-target a {color:inherit}
+#debug-tabs:empty {display:none}

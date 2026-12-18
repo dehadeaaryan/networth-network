@@ -1621,3 +1621,14 @@ test('ground props stop fast movement, allow sliding and route around both ends'
     assert.ok(T.destination(p,{x:360,y:240}).at(-1).x>365);
   }finally{T.setScenery([]);}
 });
+
+test('side streets have moving cars and walkers outside the saved roster',()=>{
+  const s=T.create(),count=s.people.length;
+  const cars=T.traffic(s).filter(car=>car.route),walkers=T.walkers(s);
+  assert.equal(cars.length,T.sideRoads.length);
+  for(const car of cars)assert.ok(walkers.some(a=>a.route===car.route));
+  for(let i=0;i<80;i++)T.stepTraffic(s);
+  for(const a of [...cars,...walkers])assert.ok(Math.hypot(a.x-a.prevX,a.y-a.prevY)>0);
+  assert.equal(s.people.length,count);
+  assert.ok(!JSON.stringify(s).includes('"travel"'));
+});

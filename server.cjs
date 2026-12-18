@@ -28,6 +28,7 @@ async function createServer(db){
     return publicOrigin?host===publicOrigin.host:host==='127.0.0.1:'+port||host==='localhost:'+port;
   }
   const allowed=req=>validHost(req)&&req.headers.origin===(publicOrigin?.origin||'http://'+req.headers.host);
+  const admin=require('./admin.cjs')(db,!!publicOrigin,allowed,json,()=>live);
   const server=http.createServer(async(req,res)=>{
     try{
       if(req.method==='GET'&&req.url==='/healthz'){await db.query('SELECT 1');return json(res,200,{ok:true});}
@@ -37,6 +38,7 @@ async function createServer(db){
       res.setHeader('Referrer-Policy','no-referrer');
       res.setHeader('Cross-Origin-Resource-Policy','same-origin');
       res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' "+(publicOrigin?'wss://'+publicOrigin.host:'ws://'+req.headers.host)+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+      if(req.url==="/admin"||req.url.startsWith("/admin/"))return await admin(req,res);
       if(req.method==='POST'&&['/api/login','/api/logout'].includes(req.url)){
         if(!allowed(req)||req.headers['content-type']!=='application/json')return json(res,403,{});
         let size=0;
@@ -46,7 +48,7 @@ async function createServer(db){
           chunks.push(chunk);
         }
         const status=await auth.submit(req,res,JSON.parse(Buffer.concat(chunks).toString()));
-        if(status===200)closeSession(req);
+        if(status===200)live.closeSession(req);
         return json(res,status,{ok:status===200});
       }
       const asset=req.method==='GET'&&['/game/login.js','/game/style.css','/game/fonts/figtree-latin-wght-normal.woff2'].includes(req.url);
@@ -107,7 +109,7 @@ async function createServer(db){
       await chat(res,input);
     }catch(error){json(res,error instanceof SyntaxError?400:502,{});}
   });
-  const closeSession=attachLive(server,db,auth,allowed);
+  const live=attachLive(server,db,auth,allowed);
   return server;
 }
 async function provisionPlayer(db){

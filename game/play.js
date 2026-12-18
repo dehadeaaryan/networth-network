@@ -690,8 +690,11 @@ el('street-form').onsubmit=event=>{
   }
   nextSend=performance.now()+1000;
   streetInput.value='';
+  if(s.online){
+    live.say(message);
+    return;
+  }
   streetLine('You',message);
-  if(s.online&&event.submitter===el('street-callout')){live.say(message);return;}
   // Only the sender's town evaluates speech. Incoming network messages
   // are display-only, so a crowd never multiplies model calls.
   const a=Town.listener(s);
@@ -709,7 +712,8 @@ el('street-form').onsubmit=event=>{
   void submitChat(true);
 };
 function checkProximity(){
-  const a=room===null&&!s.officer?.escorting&&!p.emote&&!p.jailed&&!p.ending?Town.listener(s):null;
+  const peer=room===null?Town.nearbyPlayer(s):null;
+  const a=!peer&&room===null&&!s.officer?.escorting&&!p.emote&&!p.jailed&&!p.ending?Town.listener(s):null;
   const waiting=Town.attend(s,a,!!(a&&chatPending&&a===inlinePartner));
   const line=Town.speaking(s);
   if(line&&line!==lastStreetLine){
@@ -721,16 +725,23 @@ function checkProximity(){
     calloutKey=null;
   }
   nearbyResident=a;
-  el('street-actions').hidden=!a;
-  el('street-callout').hidden=!s.online;
-  const prompt=a?'Say something privately…':'Walk up to talk…';
+  el('street-actions').hidden=!a&&!peer;
+  el('punch').disabled=paused||!!s.visitorReaction||s.tick<p.readyAt||p.energy<Town.punchCost;
+  if(peer){
+    calloutKey=null;
+    el('listener').textContent=peer.username;
+    el('rapport').textContent='Online';
+    el('talk').hidden=el('beg').hidden=true;
+  }
+  const sendLabel=s.online?'Send to all':'Send';
+  if(el('street-send').textContent!==sendLabel)el('street-send').textContent=sendLabel;
+  const prompt=s.online?'Message all players…':a?'Say something privately…':'Walk up to talk…';
   if(streetInput.placeholder!==prompt)streetInput.placeholder=prompt;
   if(!a)return;
   const busy=Town.busy(s,a);
   const blocked=Town.dressMessage(s)||Town.hygiene(s).level===2;
   const level=Town.friendship(s,a);
   const key=[a.id,busy,blocked,level,!!waiting,chatPending,p.lastAsk,s.issue,p.rank].join('|');
-  el('punch').disabled=paused||s.tick<p.readyAt||p.energy<Town.punchCost;
   if(key===calloutKey)return;
   calloutKey=key;
   el('listener').textContent=a.name;
@@ -744,17 +755,20 @@ const reactionOverrides={};
 function fart(){
   if(!started||paused||room!==null||arrivalStarted!==null||deathStarted!==null||document.querySelector('dialog[open]'))return;
   s.realMs=performance.now();
-  if(!Town.fart(s,Math.random,reactionOverrides))return;
+  if(s.visitorReaction||!Town.fart(s,Math.random,reactionOverrides))return;
+  if(s.online)live.publish();
   gameAudio.play(Town.bellyRub(s)?'growl':'toot');
   refresh();
   checkProximity();
   canvas.focus();
 }
 el('fart').onclick=fart;
-el('punch').onclick=()=>throwPunch(nearbyResident);
+el('punch').onclick=()=>throwPunch(Town.nearbyPlayer(s)||nearbyResident);
 function throwPunch(target){
-  if(paused||room!==null||!target)return;
+  if(paused||room!==null||!target||s.visitorReaction)return;
   if(Town.punch(s,target)){
+    if(target.remote)live.punch(target.username);
+    else if(s.online)live.residentHit(target);
     gameAudio.play('hit');
     keys.clear();
     guidedRoom=s.trackedRoom=null;
@@ -1220,8 +1234,7 @@ window.addEventListener('keydown',e=>{
   }
   if(room===null&&!paused&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!e.target?.matches?.('input,textarea,select,[contenteditable]')){
     e.preventDefault();
-    const target=Town.listener(s);
-    throwPunch(target);
+    throwPunch(Town.nearbyPlayer(s)||Town.listener(s));
     return;
   }
   if(e.key.toLowerCase()==='v'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
@@ -1470,9 +1483,74 @@ function closeDebug(){
   if(p.jailed)showJail();
   else canvas.focus();
 }
+const debugPlayer=el('debug-player'),debugStatus=el('debug-status');
+let debugRoster=[],debugVersion=0;
+async function loadDebugPlayers(){
+  const version=++debugVersion;
+  debugRoster=[];
+  debugPlayer.replaceChildren(new Option(account+' (you)',''));
+  el('debug-target').hidden=!s.online;
+  debugStatus.textContent='';
+  if(!s.online)return;
+  try{
+    const response=await fetch('/admin/debug');
+    if(!response.ok)return;
+    const rows=await response.json();
+    if(version!==debugVersion||!debugDialog.open)return;
+    debugRoster=rows.filter(row=>row.username!==account);
+    for(const row of debugRoster)debugPlayer.add(new Option(row.username,row.id));
+    if(!debugRoster.length)debugStatus.textContent='No other saved players connected.';
+  }catch{debugStatus.textContent='Player list unavailable.';}
+}
+debugPlayer.onchange=()=>buildEditor();
+window.addEventListener('focus',()=>{
+  if(debugDialog.open&&s.online&&!debugPlayer.value)loadDebugPlayers();
+});
+function buildRemoteEditor(row,fields){
+  el('debug-mode').textContent='Online · '+row.username;
+  const panel=document.createElement('section');
+  fields.append(panel);
+  const inputs=[];
+  const labels={cash:'Wallet',fundShares:'Fund shares',speedMultiplier:'Walking speed'};
+  for(const [key,[min,max,step=1]] of Object.entries(Town.remoteStats)){
+    const label=document.createElement('label'),input=document.createElement('input');
+    label.textContent=labels[key]||key[0].toUpperCase()+key.slice(1);
+    Object.assign(input,{type:'number',min,max,step,placeholder:'Unchanged'});
+    const value=row.stats[key];
+    if(Number.isFinite(value))input.value=Math.max(min,Math.min(max,Math.round(value/step)*step)).toFixed(step===1?0:2);
+    inputs.push({key,input,original:input.value});
+    label.append(input);
+    panel.append(label);
+  }
+  const form=el('debug-form');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const changes={};
+    for(const {key,input,original} of inputs){
+      if(input.value&&input.value!==original)changes[key]=input.valueAsNumber;
+    }
+    if(!Town.validEdit(changes)){debugStatus.textContent='Change a value first.';return;}
+    const submit=form.querySelector('[type=submit]');
+    if(submit.disabled)return;
+    submit.disabled=true;
+    debugStatus.textContent='Saving for '+row.username+'…';
+    try{
+      const response=await fetch('/admin/debug',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id:row.id,changes})});
+      if(!panel.isConnected)return;
+      if(response.ok){
+        Object.assign(row.stats,changes);
+        buildEditor();
+        debugStatus.textContent='Saved for '+row.username+'.';
+      }else debugStatus.textContent=response.status===401?'Sign in as admin again.':'Save unconfirmed. Reopen the editor to check.';
+    }catch{if(panel.isConnected)debugStatus.textContent='Connection lost. Check the save.';}
+    finally{submit.disabled=false;}
+  };
+}
 function openDebug(){
   keys.clear();
   p.target=null;
+  loadDebugPlayers();
   buildEditor();
   debugDialog.showModal();
 }
@@ -1482,6 +1560,9 @@ function buildEditor(active='Player'){
   const tabs=el('debug-tabs'),fields=el('debug-fields');
   tabs.replaceChildren();
   fields.replaceChildren();
+  debugStatus.textContent='';
+  const target=debugRoster.find(row=>String(row.id)===debugPlayer.value);
+  if(target)return buildRemoteEditor(target,fields);
   el('debug-mode').textContent=s.online?'Online · Personal save':'Solo · Current run';
   const inputs={},changes=[];
   let panel,tab;
@@ -1856,6 +1937,12 @@ function update(){
   Town.traffic(s);
   for(const a of actors){a.prevX=a.x;a.prevY=a.y;}
   let dx=0,dy=0;for(const key of keys){dx+=directions[key][0];dy+=directions[key][1];}
+  const reaction=room===null&&!s.officer?.escorting&&s.visitorReaction;
+  if(reaction){
+    p.target=null;p.route=[];
+    dx=dy=0;
+    if(reaction.kind==='flee')Town.flee(s,p,reaction);
+  }
   p.walking=Boolean(dx||dy);
   if(p.walking){
     p.target=null;

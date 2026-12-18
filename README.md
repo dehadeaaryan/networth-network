@@ -84,6 +84,18 @@ Set `DATABASE_URL` to use an external database instead. Hosted and production ru
 
 Open http://127.0.0.1:4317. Chat defaults to `google/gemini-3.1-flash-lite`. Set `OPENROUTER_CHAT_MODEL` to use a different OpenRouter chat model. For AI replies, the server sends your message and recent history with that resident to OpenRouter. Locally answered exchanges can be included in that history. At the first diner shift and the ledger discovery, the narrator separately sends the milestone and a few numeric player stats to choose a playable event. If that request fails or you are offline, the game selects an event locally.
 
+## Online street controls
+
+Press Space to type, then Enter or **Send to all** to message everyone connected. Use **Talk** beside a resident for a private conversation. Press F beside another player or resident to punch them. A hit costs four energy and starts a police chase. Press G after eating to release a cloud. Nearby players can faint, flee or show heart eyes. The server shares reactions and resident knockdowns. Each client still simulates resident schedules and traffic locally.
+
+## Admin dashboard
+
+Set the runtime secrets `AU` (admin username) and `AP` (a unique, randomly generated password) in Coolify and redeploy. Open `/admin` on the game domain. Leaving either variable unset disables the dashboard. Admin sessions expire after one hour or a server restart.
+
+Search by username, choose Online or Solo, and expand the full save to inspect the stored JSON. Refresh to fetch the latest database snapshot. Saves are supplied by game clients. The dashboard is read-only and excludes password hashes and session records.
+
+To edit a connected player's stats, sign in at `/admin` in the same browser, join Online and press F12. Choose the player under **Editing**, adjust fields and apply. Players appear after their first Online save. Reopen the editor to refresh the list. Only changed fields are sent. The editor confirms success after the player's client saves to the database.
+
 ## Granting access
 
 In the server terminal, run `npm run player -- gfrkad` with the desired public username (3–20 letters, digits or underscores, normalized to lowercase). Enter a 12–128 character password at the hidden prompt. Players sign in using username and password only. For the embedded database, stop the local server first and restart it with `npm start` afterward. For Coolify, use the application terminal with its configured `DATABASE_URL`.

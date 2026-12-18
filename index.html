@@ -54,7 +54,7 @@
       <div id="street-log" role="log" aria-live="polite"></div>
       <form id="street-form">
         <input id="street-input" maxlength="240" aria-label="Street message" autocomplete="off" placeholder="Say something…">
-        <button id="street-send" type="submit">Send</button><button id="street-callout" type="submit" hidden>Call out</button>
+        <button id="street-send" type="submit">Send</button>
       </form>
     </section>
   <section class="hud-objective" aria-labelledby="shift">
@@ -144,6 +144,9 @@
 <dialog id="debug" aria-labelledby="debug-title">
   <form id="debug-form">
     <header><h2 id="debug-title">Run editor</h2><small id="debug-mode"></small></header>
+    <div id="debug-target" hidden><label>Editing <select id="debug-player"></select></label>
+      <a href="/admin" target="_blank" rel="noopener">Admin sign-in</a>
+      <span role="status" id="debug-status"></span></div>
     <nav id="debug-tabs" aria-label="Editor sections"></nav>
     <div id="debug-fields"></div>
     <footer><button type="button" id="debug-reset">Reset edits</button><button type="button" id="debug-close">Cancel</button><button type="submit">Apply changes</button></footer>
